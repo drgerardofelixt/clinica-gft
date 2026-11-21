@@ -8876,7 +8876,7 @@ const CampoFechaCita = ({ label, fecha, onChange }) => {
 };
 
 // C1 — Formulario UNIFICADO de agendar. Único punto para crear cualquier cita (todos los entry points lo abren).
-const ModalAgendarCitaV2 = ({ pacientes=[], pacientePre=null, tipoSugerido=null, onClose, onCreada }) => {
+const ModalAgendarCitaV2 = ({ pacientes=[], pacientePre=null, tipoSugerido=null, esAsistente=false, onClose, onCreada }) => {
   const pedirWA = useWA();
   // Sin preselección: obliga a elegir el tipo conscientemente (buen control). Solo se
   // prefija si el punto de entrada manda un tipoSugerido explícito (p. ej. seguimiento desde el expediente).
@@ -9018,10 +9018,11 @@ const ModalAgendarCitaV2 = ({ pacientes=[], pacientePre=null, tipoSugerido=null,
     if (!nombre.trim()) faltan.push("nombre");
     if (!fecha) faltan.push("fecha");
     if (!hora) faltan.push("hora");
-    if (tipo==="primera_vez") { if(!telefono.trim()) faltan.push("teléfono"); if(!String(edad).trim()) faltan.push("edad"); }
+    if (tipo==="primera_vez") { if(!telefono.trim()) faltan.push("teléfono"); if(!String(edad).trim() && !esAsistente) faltan.push("edad"); }
     // Medicamento/dosis/origen solo son obligatorios en OBESIDAD + seguimiento. En estética (retoque o
-    // procedimiento) no se receta nada, así que no se piden.
-    if (tipo==="seguimiento" && area==="obesidad") { if(!med) faltan.push("medicamento"); if(!dosis) faltan.push("dosis"); if(!origen) faltan.push("origen"); }
+    // procedimiento) no se receta nada, así que no se piden. La asistente NO los captura (no conoce el
+    // tratamiento): solo nombre y teléfono — el médico completa el tratamiento al atender.
+    if (!esAsistente && tipo==="seguimiento" && area==="obesidad") { if(!med) faltan.push("medicamento"); if(!dosis) faltan.push("dosis"); if(!origen) faltan.push("origen"); }
     if (faltan.length) {
       alert(!tipo
         ? "Selecciona el tipo de cita (Primera vez, Seguimiento/Retoque o Nuevo procedimiento) antes de agendar."
@@ -9146,21 +9147,24 @@ const ModalAgendarCitaV2 = ({ pacientes=[], pacientePre=null, tipoSugerido=null,
         {esPrim && (
           <Row>
             <Inp label="Teléfono *" value={telefono} onChange={setTelefono} tipo="tel"/>
-            <Inp label="Edad *" value={edad} onChange={setEdad} tipo="number"/>
+            {!esAsistente && <Inp label="Edad *" value={edad} onChange={setEdad} tipo="number"/>}
             <div/>
           </Row>
         )}
 
-        {/* Medicamento/dosis solo en OBESIDAD. En estética no se receta: se oculta por completo. */}
+        {/* Medicamento/dosis solo en OBESIDAD y solo para el médico. En estética no se receta, y la
+            asistente no captura tratamiento (no siempre lo conoce): se le ocultan estos campos. */}
         {area==="obesidad" && (
           <>
-            <Row>
-              <Sel label="Medicamento" value={med} onChange={cambiarMed} opts={[
-                {value:"",label:"Ninguno"},{value:"MOUN",label:"Mounjaro (MOUN)"},{value:"WEG",label:"Wegovy (WEG)"}]}/>
-              <Sel label="Dosis" value={dosis} onChange={setDosis} opts={dosisOpts} style={med?{}:{opacity:0.5}}/>
-              <Sel label="Origen del medicamento" value={origen} onChange={setOrigen} opts={[
-                {value:"",label:"—"},{value:"FARM",label:"Farmacia (FARM)"},{value:"CONS",label:"Consultorio (CONS)"}]}/>
-            </Row>
+            {!esAsistente && (
+              <Row>
+                <Sel label="Medicamento" value={med} onChange={cambiarMed} opts={[
+                  {value:"",label:"Ninguno"},{value:"MOUN",label:"Mounjaro (MOUN)"},{value:"WEG",label:"Wegovy (WEG)"}]}/>
+                <Sel label="Dosis" value={dosis} onChange={setDosis} opts={dosisOpts} style={med?{}:{opacity:0.5}}/>
+                <Sel label="Origen del medicamento" value={origen} onChange={setOrigen} opts={[
+                  {value:"",label:"—"},{value:"FARM",label:"Farmacia (FARM)"},{value:"CONS",label:"Consultorio (CONS)"}]}/>
+              </Row>
+            )}
             <Inp label="Comentario (opcional)" value={procedimiento} onChange={setProcedimiento}
               placeholder="Nota para esta cita: motivo, recordatorio, etc."/>
           </>
@@ -12574,6 +12578,7 @@ export default function App() {
         <ModalAgendarCitaV2
           pacientes={pacientes}
           pacientePre={agendarPara || null}
+          esAsistente={esAsistente}
           onClose={()=>setAgendarPara(false)}
           onCreada={()=>{ setAgendarPara(false); cargarPacientes(); }}
         />
