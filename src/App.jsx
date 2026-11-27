@@ -10174,16 +10174,28 @@ const MisIngresosMes = ({ pacientes = [] }) => {
   const lista = procs || [];
   const ventas = lista.reduce((a, p) => a + (Number(p.precio_cobrado_mxn) || 0), 0);
   const comision = ventas * COMISION_ESTETICA_PCT;
-  const consultas = lista.reduce((a, p) => a + (p.consulta_cobrada ? (Number(p.consulta_monto) || 0) : 0), 0);
-  const miTotal = comision + consultas;
+  // Consulta del doctor cobrada JUNTO a un procedimiento estético (tabla procedimientos_esteticos).
+  const consultasEst = lista.reduce((a, p) => a + (p.consulta_cobrada ? (Number(p.consulta_monto) || 0) : 0), 0);
+  const nConsultasEst = lista.filter(p => p.consulta_cobrada).length;
   const nEstetica = lista.length;
-  const nConsultas = lista.filter(p => p.consulta_cobrada).length;
 
-  // Pacientes de obesidad vistos ese mes = consultas clínicas (no esSoloCita) con fecha en el mes.
-  let nObesidad = 0;
+  // Consultas de OBESIDAD: el cobro se registra en paciente.consultas[].cobroMonto (NO en estética).
+  // Se cuentan los pacientes vistos del mes y se suman los cobros registrados (robusto a fechas mezcladas).
+  let nObesidad = 0, consultasObes = 0, nConsultasObes = 0;
   (pacientes || []).forEach(p => (p.consultas || []).forEach(c => {
-    if (!c.esSoloCita) { const t = parseFechaClinica(c.fecha); if (t >= mesTs0 && t < mesTs1) nObesidad++; }
+    if (c.esSoloCita) return;
+    const t = parseFechaClinica(c.fecha);
+    if (t >= mesTs0 && t < mesTs1) {
+      nObesidad++;
+      const monto = parseFloat(c.cobroMonto);
+      if (!isNaN(monto) && monto > 0) { consultasObes += monto; nConsultasObes++; }
+    }
   }));
+
+  // "Mis consultas" = consultas cobradas de estética + cobros de consultas de obesidad.
+  const consultas = consultasEst + consultasObes;
+  const nConsultas = nConsultasEst + nConsultasObes;
+  const miTotal = comision + consultas;
 
   const money = n => "$" + Math.round(n).toLocaleString("es-MX");
   const cargando = procs === null;
