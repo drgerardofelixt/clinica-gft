@@ -29,6 +29,7 @@ import AdminProductos from "./modules/aesthetic";
 import EstheticModule from "./modules/aesthetic/EstheticModule";
 import PanelEstetica from "./modules/aesthetic/PanelEstetica";
 import ListaPrecios from "./modules/aesthetic/ListaPrecios";
+import ConciliacionBeaunit from "./modules/aesthetic/ConciliacionBeaunit";
 import { normalizarNombre, buscarPacientesSimilares, mismoNombreNormalizado } from "./utils/nombres";
 import { AreaChart, Area, LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import logoNavbar from './assets/images/DrGFT-logo-02-trimmed.png';
@@ -12063,6 +12064,8 @@ const Dashboard = ({esAsistente=false, onCerrarSesion, pacientes, onVer, onOrden
               <>
                 {/* Mis ingresos del mes (estética: 20% + consultas) + pacientes vistos, con navegación por meses */}
                 <MisIngresosMes pacientes={pacientes} citas={citasV2}/>
+                {/* Conciliación con el PDF de comisiones de Beaunit */}
+                <ConciliacionBeaunit pacientes={pacientes}/>
                 {/* Vista Reportes (5c) — resumen ejecutivo */}
                 <ReportesView pacientes={pacientes} citasV2={citasV2} onVer={onVer}/>
                 {/* Detalle técnico + snapshots (conservado, colapsable) */}
