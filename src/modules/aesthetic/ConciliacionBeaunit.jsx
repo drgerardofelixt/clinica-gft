@@ -3,7 +3,8 @@ import { supabase } from '../../supabase';
 
 // ── Conciliación con el reporte de comisiones de BEAUNIT (PDF) ──
 // Sube el PDF que te manda la clínica; la app extrae los renglones (fecha, paciente, monto)
-// y los compara contra lo que tienes en procedimientos_esteticos del mismo mes.
+// y los compara contra lo que tienes en procedimientos_esteticos del mismo mes. Además
+// permite dar de alta automáticamente los procedimientos que te falten.
 // Todo ocurre en tu navegador: el PDF no se sube a ningún servidor.
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -63,7 +64,7 @@ export async function parsearPDF(file) {
 
 const cercaEnFecha = (a, b) => Math.abs(new Date(a) - new Date(b)) <= 3 * 864e5;
 
-function construir(beau, app, mes) {
+export function construir(beau, app, mes, pacientes) {
   const beauVentas = beau.reduce((a, r) => a + r.total, 0);
   const beauFact = beau.filter(r => r.total > 0).length;
   const appVentas = app.reduce((a, r) => a + r.precio, 0);
@@ -74,38 +75,73 @@ function construir(beau, app, mes) {
   app.forEach(r => { addP(r.nombre).app += r.precio; });
   personas.sort((a, b) => (b.beau + b.app) - (a.beau + a.app));
 
-  const faltan = beau.filter(r => r.total > 0).filter(r => !app.some(a => mismaPersona(a.nombre, r.px) && cercaEnFecha(a.fecha, r.fecha)));
+  const faltan = beau.filter(r => r.total > 0)
+    .filter(r => !app.some(a => mismaPersona(a.nombre, r.px) && cercaEnFecha(a.fecha, r.fecha)))
+    .map(r => {
+      const pac = pacientes.find(p => mismaPersona(p.nombre, r.px));
+      return {
+        ...r,
+        pacienteId: pac?.id || null,
+        pacienteNombre: pac?.nombre || null,
+        yaTieneMes: app.some(a => mismaPersona(a.nombre, r.px)), // ya tiene procedimientos ese mes → posible dif de fecha/monto
+      };
+    });
   const extra = app.filter(a => !beau.some(r => mismaPersona(r.px, a.nombre) && cercaEnFecha(a.fecha, r.fecha)));
 
   return { mes, beauVentas, beauFact, nBeau: beau.length, appVentas, nApp: app.length, personas, faltan, extra };
 }
 
-const ConciliacionBeaunit = ({ pacientes = [] }) => {
+function mesRango(mes) {
+  const [yy, mm] = mes.split('-').map(Number);
+  const ini = `${mes}-01`;
+  const fin = mm === 12 ? `${yy + 1}-01-01` : `${yy}-${String(mm + 1).padStart(2, '0')}-01`;
+  return { ini, fin };
+}
+
+async function fetchApp(mes, pacientes) {
+  const { ini, fin } = mesRango(mes);
+  const { data, error } = await supabase
+    .from('procedimientos_esteticos')
+    .select('fecha_procedimiento, precio_cobrado_mxn, paciente_id')
+    .gte('fecha_procedimiento', ini).lt('fecha_procedimiento', fin);
+  if (error) throw error;
+  const nombreDe = id => (pacientes.find(p => p.id === id)?.nombre) || '(sin nombre)';
+  return (data || []).map(p => ({ fecha: (p.fecha_procedimiento || '').slice(0, 10), nombre: nombreDe(p.paciente_id), precio: Number(p.precio_cobrado_mxn) || 0 }));
+}
+
+const ConciliacionBeaunit = ({ pacientes = [], onCambio }) => {
   const [estado, setEstado] = useState('idle'); // idle | leyendo | listo | error
   const [error, setError] = useState('');
   const [rep, setRep] = useState(null);
+  const [beau, setBeau] = useState(null);
   const [nombreArchivo, setNombreArchivo] = useState('');
+  const [sel, setSel] = useState(() => new Set());   // índices de faltan seleccionados para alta
+  const [agregando, setAgregando] = useState(false);
+  const [aviso, setAviso] = useState('');
+
+  const aplicar = (beauRows, mes) => {
+    return fetchApp(mes, pacientes).then(app => {
+      const r = construir(beauRows, app, mes, pacientes);
+      setRep(r);
+      // Preselección: los que tienen paciente y NO tienen ya procedimientos ese mes (altas limpias).
+      const pre = new Set();
+      r.faltan.forEach((f, i) => { if (f.pacienteId && !f.yaTieneMes) pre.add(i); });
+      setSel(pre);
+      return r;
+    });
+  };
 
   const onFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setNombreArchivo(file.name); setEstado('leyendo'); setError(''); setRep(null);
+    setNombreArchivo(file.name); setEstado('leyendo'); setError(''); setRep(null); setAviso('');
     try {
-      const beau = await parsearPDF(file);
-      if (!beau.length) throw new Error('No reconocí renglones de comisiones en el PDF. Asegúrate de subir el reporte de comisiones de Beaunit (el que trae Fecha, PX y montos).');
-      const cuenta = {}; beau.forEach(r => { const k = r.fecha.slice(0, 7); cuenta[k] = (cuenta[k] || 0) + 1; });
+      const rows = await parsearPDF(file);
+      if (!rows.length) throw new Error('No reconocí renglones de comisiones en el PDF. Asegúrate de subir el reporte de comisiones de Beaunit (el que trae Fecha, PX y montos).');
+      const cuenta = {}; rows.forEach(r => { const k = r.fecha.slice(0, 7); cuenta[k] = (cuenta[k] || 0) + 1; });
       const mes = Object.entries(cuenta).sort((a, b) => b[1] - a[1])[0][0];
-      const [yy, mm] = mes.split('-').map(Number);
-      const ini = `${mes}-01`;
-      const fin = mm === 12 ? `${yy + 1}-01-01` : `${yy}-${String(mm + 1).padStart(2, '0')}-01`;
-      const { data, error: eq } = await supabase
-        .from('procedimientos_esteticos')
-        .select('fecha_procedimiento, precio_cobrado_mxn, paciente_id')
-        .gte('fecha_procedimiento', ini).lt('fecha_procedimiento', fin);
-      if (eq) throw eq;
-      const nombreDe = id => (pacientes.find(p => p.id === id)?.nombre) || '(sin nombre)';
-      const app = (data || []).map(p => ({ fecha: (p.fecha_procedimiento || '').slice(0, 10), nombre: nombreDe(p.paciente_id), precio: Number(p.precio_cobrado_mxn) || 0 }));
-      setRep(construir(beau, app, mes));
+      setBeau(rows);
+      await aplicar(rows, mes);
       setEstado('listo');
     } catch (err) {
       console.error('ConciliacionBeaunit:', err);
@@ -115,8 +151,41 @@ const ConciliacionBeaunit = ({ pacientes = [] }) => {
     e.target.value = '';
   };
 
+  const toggle = (i) => setSel(prev => { const n = new Set(prev); n.has(i) ? n.delete(i) : n.add(i); return n; });
+
+  const agregarSeleccionados = async () => {
+    if (!rep || !beau) return;
+    const elegidos = rep.faltan.filter((f, i) => sel.has(i) && f.pacienteId);
+    if (!elegidos.length) { setAviso('Selecciona al menos un procedimiento con paciente identificado.'); return; }
+    const total = elegidos.reduce((a, f) => a + f.total, 0);
+    if (!window.confirm(`Se crearán ${elegidos.length} procedimiento(s) por ${money(total)} en los expedientes correspondientes.\n\nPodrás editar cada uno después para completar los detalles. ¿Continuar?`)) return;
+    setAgregando(true); setAviso('');
+    try {
+      const filas = elegidos.map(f => ({
+        paciente_id: f.pacienteId,
+        fecha_procedimiento: f.fecha,
+        tipo_procedimiento: 'Importado de Beaunit' + (f.cod && f.cod !== 'Ninguno' ? ` · ${f.cod}` : ''),
+        precio_cobrado_mxn: f.total,
+        consulta_cobrada: false,
+        estado: 'completado',
+        notas_pre: 'Alta automática desde el reporte de comisiones de Beaunit. Completa los detalles del procedimiento.',
+      }));
+      const { error: err } = await supabase.from('procedimientos_esteticos').insert(filas);
+      if (err) throw err;
+      await aplicar(beau, rep.mes);      // re-concilia: los agregados ya no saldrán como faltantes
+      setAviso(`✓ Se agregaron ${elegidos.length} procedimiento(s). Ya aparecen en tus ingresos.`);
+      onCambio && onCambio();
+    } catch (err) {
+      console.error('alta Beaunit:', err);
+      setAviso('⚠️ No se pudieron agregar: ' + (err.message || err));
+    } finally {
+      setAgregando(false);
+    }
+  };
+
   const mesLabel = rep ? `${MESES[Number(rep.mes.slice(5, 7)) - 1]} ${rep.mes.slice(0, 4)}` : '';
   const dif = rep ? rep.beauVentas - rep.appVentas : 0;
+  const nSel = rep ? rep.faltan.filter((f, i) => sel.has(i) && f.pacienteId).length : 0;
 
   const Num = ({ v, l, c }) => (
     <div style={{ textAlign: 'center' }}>
@@ -126,10 +195,10 @@ const ConciliacionBeaunit = ({ pacientes = [] }) => {
   );
 
   return (
-    <div className="gft-card" style={{ padding: '14px 16px', marginTop: 14 }}>
+    <div className="gft-card" style={{ padding: '14px 16px' }}>
       <div style={{ fontWeight: 800, fontSize: 14, color: 'var(--gft-text)', marginBottom: 6 }}>📑 Conciliación con Beaunit</div>
       <div style={{ fontSize: 12, color: 'var(--gft-text-muted)', marginBottom: 10 }}>
-        Sube el PDF de comisiones que te manda la clínica. La app lo compara con tus procedimientos registrados y te dice qué falta capturar. El archivo no sale de tu dispositivo.
+        Sube el PDF de comisiones que te manda la clínica. La app lo compara con tus procedimientos registrados, te dice qué falta capturar y te deja agregarlo con un clic. El archivo no sale de tu dispositivo.
       </div>
 
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
@@ -156,20 +225,37 @@ const ConciliacionBeaunit = ({ pacientes = [] }) => {
             {dif !== 0 && <> · diferencia {money(Math.abs(dif) * 0.2)}</>}
           </div>
 
-          {/* Faltan en la app */}
+          {/* Faltan en la app — con alta automática */}
           {rep.faltan.length > 0 && (
             <div style={{ borderTop: '1px solid var(--gft-border)', paddingTop: 10, marginBottom: 10 }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--gft-danger)', marginBottom: 6 }}>Cobrado en Beaunit pero SIN registro en tu app ({rep.faltan.length}):</div>
-              {rep.faltan.map((r, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0', fontSize: 12.5, borderBottom: '1px solid var(--gft-border)' }}>
-                  <span style={{ fontFamily: 'var(--gft-font-data)', color: 'var(--gft-text-muted)', minWidth: 42 }}>{fmtDia(r.fecha)}</span>
-                  <span style={{ color: 'var(--gft-text)', flex: 1 }}>{r.px}</span>
-                  <span style={{ fontFamily: 'var(--gft-font-data)', fontWeight: 700, color: 'var(--gft-text)' }}>{money(r.total)}</span>
-                </div>
-              ))}
-              <div style={{ fontSize: 11, color: 'var(--gft-text-muted)', marginTop: 6 }}>Captura estos procedimientos en el expediente del paciente para que tu app cuadre con Beaunit.</div>
+              {rep.faltan.map((r, i) => {
+                const puede = !!r.pacienteId;
+                return (
+                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', fontSize: 12.5, borderBottom: '1px solid var(--gft-border)' }}>
+                    <input type="checkbox" checked={sel.has(i)} disabled={!puede} onChange={() => toggle(i)} style={{ width: 16, height: 16, cursor: puede ? 'pointer' : 'not-allowed' }} />
+                    <span style={{ fontFamily: 'var(--gft-font-data)', color: 'var(--gft-text-muted)', minWidth: 42 }}>{fmtDia(r.fecha)}</span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ color: 'var(--gft-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.px}</div>
+                      {!puede && <div style={{ fontSize: 10.5, color: 'var(--gft-danger)' }}>no encontré este paciente en la app — créalo primero</div>}
+                      {puede && r.yaTieneMes && <div style={{ fontSize: 10.5, color: 'var(--gft-warning)' }}>ya tiene procedimientos este mes · revisa que no sea diferencia de fecha/monto</div>}
+                      {puede && !r.yaTieneMes && r.pacienteNombre && norm(r.pacienteNombre) !== norm(r.px) && <div style={{ fontSize: 10.5, color: 'var(--gft-text-muted)' }}>→ {r.pacienteNombre}</div>}
+                    </div>
+                    <span style={{ fontFamily: 'var(--gft-font-data)', fontWeight: 700, color: 'var(--gft-text)' }}>{money(r.total)}</span>
+                  </div>
+                );
+              })}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+                <div style={{ fontSize: 11, color: 'var(--gft-text-muted)' }}>Se preseleccionan los que no tienen registros ese mes. Revisa los marcados en naranja.</div>
+                <button className="gft-btn gft-btn--primary gft-btn--sm" disabled={agregando || nSel === 0} onClick={agregarSeleccionados}
+                  style={(agregando || nSel === 0) ? { opacity: .5, cursor: 'default' } : {}}>
+                  {agregando ? 'Agregando…' : `Agregar ${nSel} seleccionado(s)`}
+                </button>
+              </div>
             </div>
           )}
+
+          {aviso && <div style={{ fontSize: 12.5, color: aviso.startsWith('✓') ? 'var(--gft-success)' : 'var(--gft-danger)', padding: '8px 0' }}>{aviso}</div>}
 
           {/* Extra en la app */}
           {rep.extra.length > 0 && (

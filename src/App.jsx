@@ -10819,6 +10819,9 @@ const CobrosView = ({ pacientes = [], onVer }) => {
         {card("Consultas del mes", delMes.length, "var(--gft-accent)", "con y sin cobro")}
       </div>
 
+      {/* Conciliación con el PDF de comisiones de Beaunit (estética) */}
+      <ConciliacionBeaunit pacientes={pacientes}/>
+
       <div className="gft-card" style={{padding:"16px 18px"}}>
         <div style={{fontWeight:800,fontSize:13,color:"var(--gft-text)",marginBottom:14}}>Cobrado por mes</div>
         <div style={{display:"flex",alignItems:"flex-end",gap:12,height:160}}>
