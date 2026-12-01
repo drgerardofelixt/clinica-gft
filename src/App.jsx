@@ -10142,6 +10142,15 @@ const AjustesView = ({pacientes=[], firmaB64, onSaveFirma, gcalAuthed, gcalEvent
   );
 };
 
+// Invitación a reagendar para un paciente que canceló y no volvió a agendar.
+// Primera persona (el propio Dr. Félix), sin emojis.
+const construirMsgReagendar = (nombre) => {
+  const n = (nombre || "").trim().split(/\s+/)[0] || "";
+  return `Hola${n ? ` ${n}` : ""}, soy el Dr. Gerardo Félix Tapia.\n\n`
+    + `Vi que no pudimos vernos en tu cita pasada y quería invitarte a que la retomemos cuando te quede bien. Tu seguimiento es importante para no perder el avance de tu tratamiento.\n\n`
+    + `¿Te gustaría que te agende una nueva cita? Dime qué día y horario te acomoda y con gusto te aparto el lugar. Quedo al pendiente.`;
+};
+
 // ── MIS INGRESOS (estética) — lo que le toca al doctor mes con mes, con navegación por meses ──
 // Clínica: 20% de la venta de procedimientos. Consulta del doctor: aparte (100% suya) cuando la cobra.
 // Fuente de dinero: tabla `procedimientos_esteticos` (precio_cobrado_mxn, consulta_cobrada, consulta_monto).
@@ -10335,12 +10344,21 @@ const MisIngresosMes = ({ pacientes = [], citas = [] }) => {
         {noReagendaron.length > 0 ? (
           <div style={{ borderTop: "1px solid var(--gft-border)", paddingTop: 10 }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: "var(--gft-text-muted)", marginBottom: 6 }}>Cancelaron y NO tienen cita posterior (para reactivar):</div>
-            {noReagendaron.map(p => (
-              <div key={p.pid} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", fontSize: 12.5, borderBottom: "1px solid var(--gft-border)" }}>
-                <span style={{ fontFamily: "var(--gft-font-data)", color: "var(--gft-text-muted)", minWidth: 60 }}>{p.dias.map(fmtDia).join(", ")}</span>
-                <span style={{ color: "var(--gft-text)", flex: 1 }}>{p.nombre}</span>
-              </div>
-            ))}
+            {noReagendaron.map(p => {
+              const pac = (pacientes || []).find(x => x.id === p.pid);
+              const sinTel = !(pac && String(pac.telefono || "").replace(/\D/g, "").length >= 10);
+              return (
+                <div key={p.pid} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", fontSize: 12.5, borderBottom: "1px solid var(--gft-border)" }}>
+                  <span style={{ fontFamily: "var(--gft-font-data)", color: "var(--gft-text-muted)", minWidth: 60 }}>{p.dias.map(fmtDia).join(", ")}</span>
+                  <span style={{ color: "var(--gft-text)", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.nombre}</span>
+                  <button className="gft-btn gft-btn--secondary gft-btn--sm" style={{ fontSize: 11, whiteSpace: "nowrap" }}
+                    title={sinTel ? "Sin teléfono: el mensaje se copiará para pegarlo en WhatsApp" : "Abrir WhatsApp con la invitación"}
+                    onClick={() => enviarWA(pac?.telefono, construirMsgReagendar(p.nombre))}>
+                    💬 Invitar a reagendar
+                  </button>
+                </div>
+              );
+            })}
           </div>
         ) : canceladasCitas.length > 0 ? (
           <div style={{ fontSize: 12, color: "var(--gft-success)", borderTop: "1px solid var(--gft-border)", paddingTop: 10 }}>Todas las canceladas reagendaron una cita posterior.</div>
