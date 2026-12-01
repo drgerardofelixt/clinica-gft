@@ -10145,7 +10145,7 @@ const AjustesView = ({pacientes=[], firmaB64, onSaveFirma, gcalAuthed, gcalEvent
 // Clínica: 20% de la venta de procedimientos. Consulta del doctor: aparte (100% suya) cuando la cobra.
 // Fuente de dinero: tabla `procedimientos_esteticos` (precio_cobrado_mxn, consulta_cobrada, consulta_monto).
 const COMISION_ESTETICA_PCT = 0.20;
-const MisIngresosMes = ({ pacientes = [] }) => {
+const MisIngresosMes = ({ pacientes = [], citas = [] }) => {
   const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
   const [off, setOff] = useState(0);               // meses hacia atrás (0 = mes actual)
   const [procs, setProcs] = useState(null);        // filas de procedimientos_esteticos del mes | null=cargando
@@ -10197,6 +10197,47 @@ const MisIngresosMes = ({ pacientes = [] }) => {
   const nConsultas = nConsultasEst + nConsultasObes;
   const miTotal = comision + consultas;
 
+  // ── CONCILIACIÓN: atendidas (agenda) vs registros clínicos, y cancelaciones del mes ──
+  const selMes = `${y}-${pad(m + 1)}`;                       // YYYY-MM (mes seleccionado)
+  const diaHmo = (iso) => { try { return isoAInputsHmo(iso).fecha; } catch { return ""; } }; // día de la cita (Hermosillo)
+  const diaISO = (f) => { const s = String(f || "").trim(); if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10); return toISODate(s) || ""; };
+  const nombrePac = (c) => c.pacienteNombre || (pacientes || []).find(p => p.id === c.pacienteId)?.nombre || "—";
+
+  // Días (por paciente) con registro clínico en el mes: consultas de obesidad + procedimientos estéticos.
+  const regDias = new Map();   // pacienteId -> Set(YYYY-MM-DD)
+  const addDia = (pid, d) => { if (!pid || !d) return; if (!regDias.has(pid)) regDias.set(pid, new Set()); regDias.get(pid).add(d); };
+  (pacientes || []).forEach(p => (p.consultas || []).forEach(c => {
+    if (c.esSoloCita) return;
+    const d = diaISO(c.fecha);
+    if (d && d.slice(0, 7) === selMes) addDia(p.id, d);
+  }));
+  lista.forEach(pr => { const d = diaISO(pr.fecha_procedimiento); if (d && d.slice(0, 7) === selMes) addDia(pr.paciente_id, d); });
+
+  // Citas ATENDIDAS del mes (misma definición que el Dashboard: con paciente, estado 'completada').
+  const atendidasCitas = (citas || []).filter(c => c.pacienteId && c.estado === "completada" && diaHmo(c.inicio).slice(0, 7) === selMes);
+  const atendidasSinReg = atendidasCitas
+    .filter(c => !(regDias.get(c.pacienteId)?.has(diaHmo(c.inicio))))
+    .map(c => ({ id: c.id, dia: diaHmo(c.inicio), nombre: nombrePac(c), area: (c.area === "estetica" || c.procedimiento) ? "estetica" : "obesidad" }))
+    .sort((a, b) => a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0);
+  const nAtendidas = atendidasCitas.length;
+  const nConReg = nAtendidas - atendidasSinReg.length;
+
+  // Cancelaciones del mes y quién NO reagendó (sin cita posterior no cancelada).
+  const canceladasCitas = (citas || []).filter(c => c.pacienteId && c.estado === "cancelada" && diaHmo(c.inicio).slice(0, 7) === selMes);
+  const porPacCancel = new Map();  // pacienteId -> { nombre, ultima(ts), dias:[] }
+  canceladasCitas.forEach(c => {
+    const ts = new Date(c.inicio).getTime(), dia = diaHmo(c.inicio);
+    const cur = porPacCancel.get(c.pacienteId) || { nombre: nombrePac(c), ultima: 0, dias: [] };
+    cur.dias.push(dia); if (ts > cur.ultima) cur.ultima = ts;
+    porPacCancel.set(c.pacienteId, cur);
+  });
+  const cancelPacientes = [...porPacCancel.entries()].map(([pid, v]) => ({
+    pid, nombre: v.nombre, dias: [...new Set(v.dias)].sort(),
+    reagendo: (citas || []).some(c => c.pacienteId === pid && c.estado !== "cancelada" && c.inicio && new Date(c.inicio).getTime() > v.ultima),
+  })).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const noReagendaron = cancelPacientes.filter(p => !p.reagendo);
+  const fmtDia = (iso) => { if (!iso) return ""; const [yy, mm, dd] = iso.split("-"); return `${dd}/${mm}`; };
+
   const money = n => "$" + Math.round(n).toLocaleString("es-MX");
   const cargando = procs === null;
   const Card = ({ label, valor, sub, color }) => (
@@ -10237,6 +10278,74 @@ const MisIngresosMes = ({ pacientes = [] }) => {
           <div style={{ fontSize: 26, fontWeight: 800, fontFamily: "var(--gft-font-data)", marginTop: 4 }}>{cargando ? "…" : money(miTotal)}</div>
           <div style={{ fontSize: 11, opacity: .85, marginTop: 2 }}>20% + mis consultas</div>
         </div>
+      </div>
+
+      {/* ── CONCILIACIÓN: atendidas en agenda vs registros clínicos ── */}
+      <div className="gft-card" style={{ padding: "14px 16px", marginTop: 14 }}>
+        <div style={{ fontWeight: 800, fontSize: 14, color: "var(--gft-text)", marginBottom: 6 }}>🔍 Conciliación de atendidas</div>
+        <div style={{ fontSize: 12, color: "var(--gft-text-muted)", marginBottom: 10 }}>
+          "Atendidas" en la agenda vs. consultas/procedimientos realmente guardados. La diferencia son citas que marcaste atendidas pero sin registro clínico ese día.
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginBottom: atendidasSinReg.length ? 12 : 0 }}>
+          <div style={{ textAlign: "center" }}>
+            <div style={{ fontSize: 22, fontWeight: 800, fontFamily: "var(--gft-font-data)", color: "var(--gft-text)" }}>{nAtendidas}</div>
+            <div style={{ fontSize: 10.5, color: "var(--gft-text-muted)", textTransform: "uppercase", letterSpacing: ".04em" }}>Atendidas (agenda)</div>
+          </div>
+          <div style={{ textAlign: "center" }}>
+            <div style={{ fontSize: 22, fontWeight: 800, fontFamily: "var(--gft-font-data)", color: "var(--gft-success)" }}>{nConReg}</div>
+            <div style={{ fontSize: 10.5, color: "var(--gft-text-muted)", textTransform: "uppercase", letterSpacing: ".04em" }}>Con registro</div>
+          </div>
+          <div style={{ textAlign: "center" }}>
+            <div style={{ fontSize: 22, fontWeight: 800, fontFamily: "var(--gft-font-data)", color: atendidasSinReg.length ? "var(--gft-warning)" : "var(--gft-text-muted)" }}>{atendidasSinReg.length}</div>
+            <div style={{ fontSize: 10.5, color: "var(--gft-text-muted)", textTransform: "uppercase", letterSpacing: ".04em" }}>Sin registro</div>
+          </div>
+        </div>
+        {atendidasSinReg.length > 0 && (
+          <div style={{ borderTop: "1px solid var(--gft-border)", paddingTop: 10 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--gft-text-muted)", marginBottom: 6 }}>Atendidas sin consulta/procedimiento guardado:</div>
+            {atendidasSinReg.map(a => (
+              <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", fontSize: 12.5, borderBottom: "1px solid var(--gft-border)" }}>
+                <span style={{ fontFamily: "var(--gft-font-data)", color: "var(--gft-text-muted)", minWidth: 42 }}>{fmtDia(a.dia)}</span>
+                <span style={{ color: "var(--gft-text)", flex: 1 }}>{a.nombre}</span>
+                <span style={{ fontSize: 10.5, fontWeight: 700, color: a.area === "estetica" ? "var(--gft-purple)" : "var(--gft-accent)" }}>{a.area === "estetica" ? "estética" : "obesidad"}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── CANCELACIONES del mes y quién no reagendó ── */}
+      <div className="gft-card" style={{ padding: "14px 16px", marginTop: 14 }}>
+        <div style={{ fontWeight: 800, fontSize: 14, color: "var(--gft-text)", marginBottom: 6 }}>🚫 Cancelaciones del mes</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginBottom: noReagendaron.length ? 12 : 0 }}>
+          <div style={{ textAlign: "center" }}>
+            <div style={{ fontSize: 22, fontWeight: 800, fontFamily: "var(--gft-font-data)", color: "var(--gft-text)" }}>{canceladasCitas.length}</div>
+            <div style={{ fontSize: 10.5, color: "var(--gft-text-muted)", textTransform: "uppercase", letterSpacing: ".04em" }}>Citas canceladas</div>
+          </div>
+          <div style={{ textAlign: "center" }}>
+            <div style={{ fontSize: 22, fontWeight: 800, fontFamily: "var(--gft-font-data)", color: "var(--gft-text)" }}>{cancelPacientes.length}</div>
+            <div style={{ fontSize: 10.5, color: "var(--gft-text-muted)", textTransform: "uppercase", letterSpacing: ".04em" }}>Pacientes</div>
+          </div>
+          <div style={{ textAlign: "center" }}>
+            <div style={{ fontSize: 22, fontWeight: 800, fontFamily: "var(--gft-font-data)", color: noReagendaron.length ? "var(--gft-danger)" : "var(--gft-success)" }}>{noReagendaron.length}</div>
+            <div style={{ fontSize: 10.5, color: "var(--gft-text-muted)", textTransform: "uppercase", letterSpacing: ".04em" }}>No reagendaron</div>
+          </div>
+        </div>
+        {noReagendaron.length > 0 ? (
+          <div style={{ borderTop: "1px solid var(--gft-border)", paddingTop: 10 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--gft-text-muted)", marginBottom: 6 }}>Cancelaron y NO tienen cita posterior (para reactivar):</div>
+            {noReagendaron.map(p => (
+              <div key={p.pid} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", fontSize: 12.5, borderBottom: "1px solid var(--gft-border)" }}>
+                <span style={{ fontFamily: "var(--gft-font-data)", color: "var(--gft-text-muted)", minWidth: 60 }}>{p.dias.map(fmtDia).join(", ")}</span>
+                <span style={{ color: "var(--gft-text)", flex: 1 }}>{p.nombre}</span>
+              </div>
+            ))}
+          </div>
+        ) : canceladasCitas.length > 0 ? (
+          <div style={{ fontSize: 12, color: "var(--gft-success)", borderTop: "1px solid var(--gft-border)", paddingTop: 10 }}>Todas las canceladas reagendaron una cita posterior.</div>
+        ) : (
+          <div style={{ fontSize: 12, color: "var(--gft-text-muted)" }}>Sin cancelaciones este mes.</div>
+        )}
       </div>
     </div>
   );
@@ -11953,7 +12062,7 @@ const Dashboard = ({esAsistente=false, onCerrarSesion, pacientes, onVer, onOrden
             return (
               <>
                 {/* Mis ingresos del mes (estética: 20% + consultas) + pacientes vistos, con navegación por meses */}
-                <MisIngresosMes pacientes={pacientes}/>
+                <MisIngresosMes pacientes={pacientes} citas={citasV2}/>
                 {/* Vista Reportes (5c) — resumen ejecutivo */}
                 <ReportesView pacientes={pacientes} citasV2={citasV2} onVer={onVer}/>
                 {/* Detalle técnico + snapshots (conservado, colapsable) */}
