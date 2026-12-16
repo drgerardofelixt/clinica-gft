@@ -5,6 +5,7 @@ import FormularioProcedimiento from './componentes/FormularioProcedimiento';
 import HistoriaClinicaForm from './componentes/HistoriaClinicaForm';
 import NotaConsultaEstetica from './componentes/NotaConsultaEstetica';
 import CargadorFotos from './componentes/CargadorFotos';
+import FotosAdicionales from './componentes/FotosAdicionales';
 import GaleriaAntesDesp from './vistas/GaleriaAntesDesp';
 import AnalizadorIAVision from './componentes/AnalizadorIAVision';
 import ConsentimientosEstetica from './componentes/ConsentimientosEstetica';
@@ -151,7 +152,22 @@ export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicia
             <HistoriaClinicaForm pacienteId={paciente.id} paciente={paciente} />
           </Seccion>
 
-          {/* 2. PROCEDIMIENTO DE HOY */}
+          {/* 3. FOTOS ANTES / DESPUÉS (antes del procedimiento de hoy) */}
+          <Seccion
+            icono="📸" titulo="Fotos antes / después"
+            sub="Sube los 5 ángulos estándar y agrega otros ángulos que necesites"
+            abierta={abiertas.fotos} onToggle={() => toggle('fotos')}
+          >
+            <CargadorFotos pacienteId={paciente.id} fotosExistentes={fotos} onFotosGuardadas={(f) => setFotos(f)} />
+            <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #eef2f7' }}>
+              <FotosAdicionales pacienteId={paciente.id} />
+            </div>
+            <div style={{ marginTop: 16 }}>
+              <GaleriaAntesDesp pacienteId={paciente.id} />
+            </div>
+          </Seccion>
+
+          {/* 4. PROCEDIMIENTO DE HOY */}
           <Seccion
             icono="💉" titulo="Procedimiento de hoy"
             sub="Registra lo que se hizo en esta visita"
@@ -162,18 +178,6 @@ export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicia
               pacienteNombre={paciente.nombre}
               onGuardado={() => { cargarDatos(); setAbiertas((s) => ({ ...s, historial: true })); }}
             />
-          </Seccion>
-
-          {/* 3. FOTOS ANTES / DESPUÉS */}
-          <Seccion
-            icono="📸" titulo="Fotos antes / después"
-            sub="Sube y compara la evolución del paciente"
-            abierta={abiertas.fotos} onToggle={() => toggle('fotos')}
-          >
-            <CargadorFotos pacienteId={paciente.id} fotosExistentes={fotos} onFotosGuardadas={(f) => setFotos(f)} />
-            <div style={{ marginTop: 16 }}>
-              <GaleriaAntesDesp pacienteId={paciente.id} />
-            </div>
           </Seccion>
 
           {/* 4. ANÁLISIS FACIAL CON IA (problemas / detalles) */}
