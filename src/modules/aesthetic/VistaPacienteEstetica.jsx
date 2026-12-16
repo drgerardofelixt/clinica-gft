@@ -3,6 +3,7 @@ import { supabase } from '../../supabase';
 import HistorialProcedimientos from './HistorialProcedimientos';
 import FormularioProcedimiento from './componentes/FormularioProcedimiento';
 import HistoriaClinicaForm from './componentes/HistoriaClinicaForm';
+import NotaConsultaEstetica from './componentes/NotaConsultaEstetica';
 import CargadorFotos from './componentes/CargadorFotos';
 import GaleriaAntesDesp from './vistas/GaleriaAntesDesp';
 import AnalizadorIAVision from './componentes/AnalizadorIAVision';
@@ -50,7 +51,7 @@ export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicia
   // Acordeón: varias secciones pueden estar abiertas. Por defecto, historia clínica y
   // "procedimiento de hoy" abiertas (lo primero que hace el doctor en la consulta).
   const [abiertas, setAbiertas] = useState({
-    historia: true, hoy: true, fotos: false, ia: false, consent: false, historial: false,
+    nota: true, historia: true, hoy: true, fotos: false, ia: false, historial: false, consent: false,
   });
   const toggle = (k) => setAbiertas((s) => ({ ...s, [k]: !s[k] }));
 
@@ -132,7 +133,16 @@ export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicia
         <div style={{ textAlign: 'center', color: '#666', padding: 24 }}>Cargando...</div>
       ) : (
         <>
-          {/* 1. HISTORIA CLÍNICA */}
+          {/* 1. NOTA DE HOY — ¿A QUÉ ACUDE? (nota rápida + IA, como en obesidad) */}
+          <Seccion
+            icono="📝" titulo="Nota — ¿a qué acude hoy?"
+            sub="Nota rápida de lo que refiere el/la paciente; la IA la formaliza"
+            abierta={abiertas.nota} onToggle={() => toggle('nota')}
+          >
+            <NotaConsultaEstetica pacienteId={paciente.id} paciente={paciente} />
+          </Seccion>
+
+          {/* 2. HISTORIA CLÍNICA */}
           <Seccion
             icono="📋" titulo="Antecedentes e historia clínica"
             sub="Alergias, enfermedades, medicamentos, antecedentes estéticos"
@@ -175,15 +185,6 @@ export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicia
             <AnalizadorIAVision pacienteId={paciente.id} fotosUrls={fotos} />
           </Seccion>
 
-          {/* 5. CONSENTIMIENTO INFORMADO (opcional) */}
-          <Seccion
-            icono="📄" titulo="Consentimiento informado (NOM-004)"
-            sub="Genera y firma el consentimiento del procedimiento"
-            abierta={abiertas.consent} onToggle={() => toggle('consent')}
-          >
-            <ConsentimientosEstetica paciente={paciente} firmaB64={firmaB64} />
-          </Seccion>
-
           {/* 6. HISTORIAL DE PROCEDIMIENTOS */}
           <Seccion
             icono="🗂️" titulo="Historial de procedimientos" badge={procedimientos.length}
@@ -213,6 +214,15 @@ export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicia
                 onAbrir={(p) => setProcEditando(p)}
               />
             )}
+          </Seccion>
+
+          {/* 7. CONSENTIMIENTO INFORMADO (al final: firmar en el iPad) */}
+          <Seccion
+            icono="📄" titulo="Consentimiento informado (NOM-004)"
+            sub="Al final, si se hace: genera y firma el consentimiento en el iPad"
+            abierta={abiertas.consent} onToggle={() => toggle('consent')}
+          >
+            <ConsentimientosEstetica paciente={paciente} firmaB64={firmaB64} />
           </Seccion>
         </>
       )}
