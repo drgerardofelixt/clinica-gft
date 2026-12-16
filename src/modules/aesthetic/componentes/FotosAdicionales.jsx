@@ -4,6 +4,13 @@ import { supabase } from '../../../supabase';
 // Catálogo de ángulos frecuentes en medicina estética (además de los 5 estándar).
 // Al agregar una foto se despliega este menú para etiquetar el ángulo.
 const ANGULOS = [
+  // Ángulos estándar (mismos nombres que la consulta inicial) para alinear el
+  // comparativo de inicio vs. seguimiento del mismo ángulo.
+  'Frontal',
+  'Perfil derecho',
+  'Perfil izquierdo',
+  '3/4 derecho',
+  '3/4 izquierdo',
   'Frente / entrecejo',
   'Zona periocular (ojos)',
   'Nariz',

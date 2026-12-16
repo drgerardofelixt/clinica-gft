@@ -6,6 +6,7 @@ import HistoriaClinicaForm from './componentes/HistoriaClinicaForm';
 import NotaConsultaEstetica from './componentes/NotaConsultaEstetica';
 import CargadorFotos from './componentes/CargadorFotos';
 import FotosAdicionales from './componentes/FotosAdicionales';
+import ComparativoEvolucion from './componentes/ComparativoEvolucion';
 import GaleriaAntesDesp from './vistas/GaleriaAntesDesp';
 import AnalizadorIAVision from './componentes/AnalizadorIAVision';
 import ConsentimientosEstetica from './componentes/ConsentimientosEstetica';
@@ -161,6 +162,9 @@ export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicia
             <CargadorFotos pacienteId={paciente.id} fotosExistentes={fotos} onFotosGuardadas={(f) => setFotos(f)} />
             <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #eef2f7' }}>
               <FotosAdicionales pacienteId={paciente.id} />
+            </div>
+            <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #eef2f7' }}>
+              <ComparativoEvolucion pacienteId={paciente.id} pacienteNombre={paciente.nombre} />
             </div>
             <div style={{ marginTop: 16 }}>
               <GaleriaAntesDesp pacienteId={paciente.id} />
