@@ -63,9 +63,9 @@ const AnalizadorIAVision = ({ pacienteId, fotosUrls = {}, onAnalisisGuardado = (
       );
 
       // Construir mensaje para Claude
-      const prompt = `Eres un dermatólogo especialista en medicina estética con experiencia en análisis facial para procedimientos cosméticos.
+      const prompt = `Eres un dermatólogo especialista en medicina estética con experiencia en análisis facial.
 
-Analiza estas ${fotosParaAnalizar.length} foto(s) del rostro del paciente y proporciona un análisis detallado en JSON estructurado.
+Analiza estas ${fotosParaAnalizar.length} foto(s) del rostro del paciente e IDENTIFICA los problemas, hallazgos y detalles clínicos que presenta. NO sugieras planes, paquetes ni protocolos de tratamiento: el objetivo es describir qué tiene el paciente. Devuelve un análisis en JSON estructurado.
 
 INSTRUCCIONES CRÍTICAS:
 - Responde SOLO con JSON válido, sin preámbulos ni explicaciones
@@ -81,6 +81,11 @@ Estructura esperada del análisis JSON:
     "glogau_descripcion": "Cambios leves de fotoenvejecimiento",
     "edad_aparente": 32
   },
+  "problemas_detectados": [
+    "Arrugas glabelares profundas en el entrecejo",
+    "Pérdida leve de volumen malar",
+    "Asimetría de cejas (izquierda más elevada)"
+  ],
   "zonas_faciales": [
     {
       "zona": "Entrecejo",
@@ -116,68 +121,6 @@ Estructura esperada del análisis JSON:
     "volumen": "Volumen óseo conservado, leve pérdida malar",
     "mandibula": "Ángulo mandibular bien definido"
   },
-  "planes_sugeridos": [
-    {
-      "nombre": "CONSERVADOR 🟢",
-      "objetivo": "Mantenimiento preventivo",
-      "procedimientos": [
-        {
-          "tipo": "Botox",
-          "zonas": ["Entrecejo", "Frente"],
-          "dosis_total": "40-50U",
-          "frecuencia": "Cada 4 meses"
-        }
-      ],
-      "duracion_total": "3 meses",
-      "costo_estimado": "$3500-4000 MXN"
-    },
-    {
-      "nombre": "ESTÁNDAR 🟡",
-      "objetivo": "Resultados balanceados con mejora significativa",
-      "procedimientos": [
-        {
-          "tipo": "Botox",
-          "zonas": ["Entrecejo", "Frente", "Patas de gallo"],
-          "dosis_total": "60-80U",
-          "frecuencia": "Cada 3-4 meses"
-        },
-        {
-          "tipo": "Juvéderm",
-          "zonas": ["Pómulos"],
-          "volumen": "1-1.5mL",
-          "frecuencia": "Anual"
-        }
-      ],
-      "duracion_total": "4 meses",
-      "costo_estimado": "$6500-7500 MXN"
-    },
-    {
-      "nombre": "INTENSIVO 🔴",
-      "objetivo": "Rejuvenecimiento facial global completo",
-      "procedimientos": [
-        {
-          "tipo": "Botox",
-          "zonas": ["Entrecejo", "Frente", "Patas de gallo", "Bunny lines"],
-          "dosis_total": "90-120U",
-          "frecuencia": "Cada 3-4 meses"
-        },
-        {
-          "tipo": "Juvéderm",
-          "zonas": ["Pómulos", "Labios"],
-          "volumen": "2.5-3mL total",
-          "frecuencia": "Anual"
-        },
-        {
-          "tipo": "Radiesse",
-          "zonas": ["Mandíbula"],
-          "volumen": "1mL",
-          "frecuencia": "Cada 12-18 meses"
-        }
-      ],
-      "duracion_total": "6 meses",
-      "costo_estimado": "$12000-14000 MXN"
-    }
-  ],
   "recomendaciones_clinicas": [
     "Protección solar diaria (SPF 50+) es crítica",
     "Considerar retinoides nocturnos para mantener elasticidad",
@@ -400,8 +343,8 @@ Analiza TODAS las fotos proporcionadas y devuelve SOLO el JSON completo, válido
               color: '#1565c0'
             }}
           >
-            <strong>ℹ️ Qué hace:</strong> Envía las fotos cargadas a Claude Sonnet (multimodal) para análisis dermatológico completo:
-            Fitzpatrick, Glogau, 30 zonas faciales, asimetrías, hallazgos clínicos y 3 planes sugeridos (Conservador, Estándar, Intensivo).
+            <strong>ℹ️ Qué hace:</strong> Envía las fotos cargadas a Claude (multimodal) para detectar los problemas y detalles del rostro:
+            problemas detectados, Fitzpatrick, Glogau, zonas faciales, asimetrías y hallazgos clínicos.
           </div>
         </div>
       )}
@@ -409,6 +352,20 @@ Analiza TODAS las fotos proporcionadas y devuelve SOLO el JSON completo, válido
       {/* RESULTADOS */}
       {resultado && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* PROBLEMAS DETECTADOS (resumen principal) */}
+          {Array.isArray(resultado.problemas_detectados) && resultado.problemas_detectados.length > 0 && (
+            <div style={{ background: '#fff3e0', padding: 16, borderRadius: 8, border: '2px solid #f57f17' }}>
+              <div style={{ fontWeight: 'bold', marginBottom: 10, color: '#8a5200', fontSize: 15 }}>
+                🔎 Problemas detectados
+              </div>
+              <ul style={{ margin: 0, paddingLeft: 20, fontSize: 14, lineHeight: 1.6 }}>
+                {resultado.problemas_detectados.map((prob, idx) => (
+                  <li key={idx} style={{ marginBottom: 4 }}>{prob}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* BIOMETRÍA */}
           <div
             style={{
@@ -605,79 +562,6 @@ Analiza TODAS las fotos proporcionadas y devuelve SOLO el JSON completo, válido
                 {Object.entries(resultado.hallazgos_clinicos || {}).map(([key, value]) => (
                   <div key={key} style={{ fontSize: 13 }}>
                     <strong style={{ textTransform: 'capitalize' }}>{key.replace(/_/g, ' ')}:</strong> {value}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* PLANES SUGERIDOS */}
-          <div
-            style={{
-              background: '#f5f5f5',
-              padding: 16,
-              borderRadius: 8,
-              border: '1px solid #e0e0e0'
-            }}
-          >
-            <button
-              onClick={() => setExpandido(expandido === 'planes' ? null : 'planes')}
-              style={{
-                width: '100%',
-                padding: 12,
-                background: 'transparent',
-                border: 'none',
-                cursor: 'pointer',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                fontSize: 14,
-                fontWeight: 'bold',
-                color: '#1a1a1a'
-              }}
-            >
-              <span>📋 3 Planes Sugeridos</span>
-              <span>{expandido === 'planes' ? '▼' : '▶'}</span>
-            </button>
-
-            {expandido === 'planes' && (
-              <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
-                {resultado.planes_sugeridos?.map((plan, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      padding: 14,
-                      background: '#fff',
-                      border: '2px solid',
-                      borderColor:
-                        plan.nombre.includes('CONSERVADOR')
-                          ? '#4CAF50'
-                          : plan.nombre.includes('ESTÁNDAR')
-                            ? '#ff9800'
-                            : '#c62828',
-                      borderRadius: 6
-                    }}
-                  >
-                    <h4 style={{ margin: '0 0 8px 0', fontSize: 13, fontWeight: 'bold' }}>
-                      {plan.nombre}
-                    </h4>
-                    <div style={{ fontSize: 12, color: '#666', marginBottom: 8 }}>
-                      <strong>Objetivo:</strong> {plan.objetivo}
-                    </div>
-                    <div style={{ fontSize: 12, marginBottom: 8 }}>
-                      <strong>Procedimientos:</strong>
-                      <ul style={{ margin: '4px 0 0 0', paddingLeft: 16 }}>
-                        {plan.procedimientos?.map((proc, pidx) => (
-                          <li key={pidx} style={{ fontSize: 11, marginBottom: 2 }}>
-                            {proc.tipo}: {proc.zonas.join(', ')}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                    <div style={{ fontSize: 12, paddingTop: 8, borderTop: '1px solid #eee' }}>
-                      <div><strong>Duración:</strong> {plan.duracion_total}</div>
-                      <div><strong>Costo:</strong> {plan.costo_estimado}</div>
-                    </div>
                   </div>
                 ))}
               </div>

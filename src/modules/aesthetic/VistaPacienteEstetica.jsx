@@ -2,24 +2,102 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../../supabase';
 import HistorialProcedimientos from './HistorialProcedimientos';
 import FormularioProcedimiento from './componentes/FormularioProcedimiento';
-import PlanesTratamiento from './PlanesTratamiento';
 import HistoriaClinicaForm from './componentes/HistoriaClinicaForm';
+import CargadorFotos from './componentes/CargadorFotos';
+import GaleriaAntesDesp from './vistas/GaleriaAntesDesp';
+import AnalizadorIAVision from './componentes/AnalizadorIAVision';
+import ConsentimientosEstetica from './componentes/ConsentimientosEstetica';
 
-const C = {
-  azul: '#0066cc',
-  verde: '#2e7d32',
-  rojo: '#cc0000',
-  suave: '#666',
-  gris: '#f5f5f5',
-};
+// Sección colapsable (acordeón). Toda la consulta estética vive en UNA sola pantalla
+// con scroll, en orden natural: historia clínica → procedimiento de hoy → fotos →
+// análisis IA → consentimiento → historial. Sin pestañas anidadas ni asistente por pasos.
+const Seccion = ({ icono, titulo, sub, abierta, onToggle, badge, children }) => (
+  <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, marginBottom: 12, overflow: 'hidden' }}>
+    <button
+      onClick={onToggle}
+      style={{
+        width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
+        padding: '13px 16px', background: abierta ? '#f8fafc' : '#fff', border: 'none', cursor: 'pointer', textAlign: 'left',
+      }}
+    >
+      <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+        <span style={{ fontSize: 18, flexShrink: 0 }}>{icono}</span>
+        <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+          <span style={{ fontWeight: 700, fontSize: 14, color: '#1a1a1a' }}>{titulo}</span>
+          {sub && <span style={{ fontSize: 11.5, color: '#64748b' }}>{sub}</span>}
+        </span>
+      </span>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+        {badge != null && (
+          <span style={{ fontSize: 11, fontWeight: 700, color: '#0066cc', background: '#e6f1fb', borderRadius: 10, padding: '2px 9px' }}>{badge}</span>
+        )}
+        <span style={{ color: '#94a3b8', fontSize: 13 }}>{abierta ? '▲' : '▼'}</span>
+      </span>
+    </button>
+    {abierta && <div style={{ padding: 16, borderTop: '1px solid #eef2f7' }}>{children}</div>}
+  </div>
+);
 
-export const VistaPacienteEstetica = ({ paciente, onUpdate }) => {
-  const [tab, setTab] = useState('procedimientos');
+// Mapea el acceso rápido del expediente (vista) a la sección que debe abrirse.
+const SECCION_POR_VISTA = { galeria: 'fotos', consentimientos: 'consent', 'nueva-consulta': 'hoy', expediente: 'historia' };
+
+export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicial = null, onUpdate }) => {
   const [procedimientos, setProcedimientos] = useState([]);
-  const [planes, setPlanes] = useState([]);
+  const [fotos, setFotos] = useState({});
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
-  const [procEditando, setProcEditando] = useState(null); // procedimiento abierto para ver/editar
+  const [procEditando, setProcEditando] = useState(null); // procedimiento del historial abierto para editar
+  // Acordeón: varias secciones pueden estar abiertas. Por defecto, historia clínica y
+  // "procedimiento de hoy" abiertas (lo primero que hace el doctor en la consulta).
+  const [abiertas, setAbiertas] = useState({
+    historia: true, hoy: true, fotos: false, ia: false, consent: false, historial: false,
+  });
+  const toggle = (k) => setAbiertas((s) => ({ ...s, [k]: !s[k] }));
+
+  useEffect(() => { cargarDatos(); /* eslint-disable-next-line */ }, [paciente?.id]);
+
+  // Si el expediente pide abrir una sección concreta (botones rápidos: Fotos, Consentim.),
+  // se expande sin cerrar las demás.
+  useEffect(() => {
+    const sec = SECCION_POR_VISTA[seccionInicial];
+    if (sec) setAbiertas((s) => ({ ...s, [sec]: true }));
+  }, [seccionInicial]);
+
+  const cargarDatos = async () => {
+    try {
+      setCargando(true);
+      setError(null);
+
+      const { data: procs, error: err1 } = await supabase
+        .from('procedimientos_esteticos')
+        .select('*')
+        .eq('paciente_id', paciente.id)
+        .order('fecha_procedimiento', { ascending: false });
+      if (err1) throw err1;
+      setProcedimientos(procs || []);
+
+      // Fotos iniciales (alimentan la galería y el análisis IA aunque no se re-suban hoy)
+      const { data: cons } = await supabase
+        .from('consultas_iniciales_estetica')
+        .select('foto_frontal_url, foto_perfil_d_url, foto_perfil_i_url, foto_3cuartos_d_url, foto_3cuartos_i_url')
+        .eq('paciente_id', paciente.id)
+        .maybeSingle();
+      if (cons) {
+        setFotos({
+          frontal: cons.foto_frontal_url || '',
+          perfil_d: cons.foto_perfil_d_url || '',
+          perfil_i: cons.foto_perfil_i_url || '',
+          tres_cuartos_d: cons.foto_3cuartos_d_url || '',
+          tres_cuartos_i: cons.foto_3cuartos_i_url || '',
+        });
+      }
+    } catch (e) {
+      setError(String(e.message || e));
+      console.error('Error cargando estética:', e);
+    } finally {
+      setCargando(false);
+    }
+  };
 
   const eliminarProcedimiento = async (proc) => {
     if (!window.confirm('¿Eliminar este procedimiento? Esta acción no se puede deshacer.')) return;
@@ -33,173 +111,109 @@ export const VistaPacienteEstetica = ({ paciente, onUpdate }) => {
     }
   };
 
-  useEffect(() => {
-    cargarDatos();
-  }, [paciente?.id]);
-
-  const cargarDatos = async () => {
-    try {
-      setCargando(true);
-      setError(null);
-
-      // Cargar procedimientos
-      const { data: procs, error: err1 } = await supabase
-        .from('procedimientos_esteticos')
-        .select('*')
-        .eq('paciente_id', paciente.id)
-        .order('fecha_procedimiento', { ascending: false });
-
-      if (err1) throw err1;
-      setProcedimientos(procs || []);
-
-      // Cargar planes
-      const { data: pls, error: err2 } = await supabase
-        .from('planes_tratamiento_estetico')
-        .select('*')
-        .eq('paciente_id', paciente.id)
-        .order('created_at', { ascending: false });
-
-      if (err2) throw err2;
-      setPlanes(pls || []);
-    } catch (e) {
-      setError(String(e));
-      console.error('Error cargando estética:', e);
-    } finally {
-      setCargando(false);
-    }
-  };
-
-  const onProcedimientoAgregado = () => {
-    cargarDatos();
-  };
-
   return (
-    <div style={{ padding: 20, color: '#1a1a1a' }}>
-      {/* HEADER */}
-      <div style={{ marginBottom: 20 }}>
-        <h2 style={{ margin: 0, color: C.azul }}>🎨 Medicina Estética</h2>
-        <div style={{ fontSize: 12, color: C.suave, marginTop: 4 }}>
-          {paciente.nombre}
+    <div style={{ color: '#1a1a1a' }}>
+      {/* ENCABEZADO DEL PACIENTE */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+        <div style={{ width: 44, height: 44, borderRadius: '50%', background: '#e6f1fb', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22 }}>💉</div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontWeight: 800, fontSize: 16 }}>{paciente.nombre}</div>
+          <div style={{ fontSize: 12, color: '#64748b' }}>
+            Medicina estética{[paciente.edad && `${paciente.edad} años`, paciente.sexo].filter(Boolean).length ? ' · ' + [paciente.edad && `${paciente.edad} años`, paciente.sexo].filter(Boolean).join(' · ') : ''}
+          </div>
         </div>
       </div>
 
-      {/* TABS */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 20, borderBottom: `2px solid ${C.gris}` }}>
-        <button
-          onClick={() => setTab('historia')}
-          style={{
-            padding: '10px 16px',
-            border: 'none',
-            background: tab === 'historia' ? C.azul : 'transparent',
-            color: tab === 'historia' ? 'white' : C.suave,
-            borderBottom: tab === 'historia' ? `3px solid ${C.azul}` : 'none',
-            cursor: 'pointer',
-            fontWeight: 'bold',
-            fontSize: 13,
-          }}
-        >
-          📋 Historia Clínica
-        </button>
-        <button
-          onClick={() => setTab('procedimientos')}
-          style={{
-            padding: '10px 16px',
-            border: 'none',
-            background: tab === 'procedimientos' ? C.azul : 'transparent',
-            color: tab === 'procedimientos' ? 'white' : C.suave,
-            borderBottom: tab === 'procedimientos' ? `3px solid ${C.azul}` : 'none',
-            cursor: 'pointer',
-            fontWeight: 'bold',
-            fontSize: 13,
-          }}
-        >
-          💉 Procedimientos ({procedimientos.length})
-        </button>
-        <button
-          onClick={() => setTab('nuevo-procedimiento')}
-          style={{
-            padding: '10px 16px',
-            border: 'none',
-            background: tab === 'nuevo-procedimiento' ? C.azul : 'transparent',
-            color: tab === 'nuevo-procedimiento' ? 'white' : C.suave,
-            borderBottom: tab === 'nuevo-procedimiento' ? `3px solid ${C.azul}` : 'none',
-            cursor: 'pointer',
-            fontWeight: 'bold',
-            fontSize: 13,
-          }}
-        >
-          ➕ Nuevo Procedimiento
-        </button>
-        <button
-          onClick={() => setTab('planes')}
-          style={{
-            padding: '10px 16px',
-            border: 'none',
-            background: tab === 'planes' ? C.azul : 'transparent',
-            color: tab === 'planes' ? 'white' : C.suave,
-            borderBottom: tab === 'planes' ? `3px solid ${C.azul}` : 'none',
-            cursor: 'pointer',
-            fontWeight: 'bold',
-            fontSize: 13,
-          }}
-        >
-          🎯 Planes ({planes.length})
-        </button>
-      </div>
+      {error && (
+        <div style={{ padding: 12, background: '#fee', color: '#c00', borderRadius: 8, marginBottom: 12 }}>⚠️ {error}</div>
+      )}
 
-      {/* CONTENIDO */}
       {cargando ? (
-        <div style={{ textAlign: 'center', color: C.suave }}>Cargando...</div>
-      ) : error ? (
-        <div style={{ padding: 12, background: '#fee', color: '#c00', borderRadius: 8 }}>
-          ❌ {error}
-        </div>
-      ) : procEditando ? (
-        <div>
-          <button
-            onClick={() => setProcEditando(null)}
-            style={{ marginBottom: 12, padding: '7px 14px', border: '1px solid #cbd5e1', background: '#f8fafc', borderRadius: 6, cursor: 'pointer', color: '#334155', fontSize: 13, fontWeight: 'bold' }}
-          >
-            ← Volver a procedimientos
-          </button>
-          <FormularioProcedimiento
-            pacienteId={paciente.id}
-            pacienteNombre={paciente.nombre}
-            procedimientoId={procEditando.id}
-            procedimientoInicial={procEditando}
-            onGuardado={() => { setProcEditando(null); cargarDatos(); }}
-            onEliminar={() => eliminarProcedimiento(procEditando)}
-          />
-        </div>
+        <div style={{ textAlign: 'center', color: '#666', padding: 24 }}>Cargando...</div>
       ) : (
         <>
-          {tab === 'historia' && (
-            <HistoriaClinicaForm
-              pacienteId={paciente.id}
-              paciente={paciente}
-            />
-          )}
-          {tab === 'procedimientos' && (
-            <HistorialProcedimientos
-              procedimientos={procedimientos}
-              onActualizar={cargarDatos}
-              onAbrir={(p) => setProcEditando(p)}
-            />
-          )}
-          {tab === 'nuevo-procedimiento' && (
+          {/* 1. HISTORIA CLÍNICA */}
+          <Seccion
+            icono="📋" titulo="Antecedentes e historia clínica"
+            sub="Alergias, enfermedades, medicamentos, antecedentes estéticos"
+            abierta={abiertas.historia} onToggle={() => toggle('historia')}
+          >
+            <HistoriaClinicaForm pacienteId={paciente.id} paciente={paciente} />
+          </Seccion>
+
+          {/* 2. PROCEDIMIENTO DE HOY */}
+          <Seccion
+            icono="💉" titulo="Procedimiento de hoy"
+            sub="Registra lo que se hizo en esta visita"
+            abierta={abiertas.hoy} onToggle={() => toggle('hoy')}
+          >
             <FormularioProcedimiento
               pacienteId={paciente.id}
               pacienteNombre={paciente.nombre}
-              onGuardado={onProcedimientoAgregado}
+              onGuardado={() => { cargarDatos(); setAbiertas((s) => ({ ...s, historial: true })); }}
             />
-          )}
-          {tab === 'planes' && (
-            <PlanesTratamiento
-              paciente={paciente}
-              planes={planes}
-              onActualizar={cargarDatos}
-            />
-          )}
+          </Seccion>
+
+          {/* 3. FOTOS ANTES / DESPUÉS */}
+          <Seccion
+            icono="📸" titulo="Fotos antes / después"
+            sub="Sube y compara la evolución del paciente"
+            abierta={abiertas.fotos} onToggle={() => toggle('fotos')}
+          >
+            <CargadorFotos pacienteId={paciente.id} fotosExistentes={fotos} onFotosGuardadas={(f) => setFotos(f)} />
+            <div style={{ marginTop: 16 }}>
+              <GaleriaAntesDesp pacienteId={paciente.id} />
+            </div>
+          </Seccion>
+
+          {/* 4. ANÁLISIS FACIAL CON IA (problemas / detalles) */}
+          <Seccion
+            icono="🤖" titulo="Análisis facial con IA"
+            sub="Detecta los problemas y detalles del rostro a partir de las fotos"
+            abierta={abiertas.ia} onToggle={() => toggle('ia')}
+          >
+            <AnalizadorIAVision pacienteId={paciente.id} fotosUrls={fotos} />
+          </Seccion>
+
+          {/* 5. CONSENTIMIENTO INFORMADO (opcional) */}
+          <Seccion
+            icono="📄" titulo="Consentimiento informado (NOM-004)"
+            sub="Genera y firma el consentimiento del procedimiento"
+            abierta={abiertas.consent} onToggle={() => toggle('consent')}
+          >
+            <ConsentimientosEstetica paciente={paciente} firmaB64={firmaB64} />
+          </Seccion>
+
+          {/* 6. HISTORIAL DE PROCEDIMIENTOS */}
+          <Seccion
+            icono="🗂️" titulo="Historial de procedimientos" badge={procedimientos.length}
+            abierta={abiertas.historial} onToggle={() => toggle('historial')}
+          >
+            {procEditando ? (
+              <div>
+                <button
+                  onClick={() => setProcEditando(null)}
+                  style={{ marginBottom: 12, padding: '7px 14px', border: '1px solid #cbd5e1', background: '#f8fafc', borderRadius: 6, cursor: 'pointer', color: '#334155', fontSize: 13, fontWeight: 'bold' }}
+                >
+                  ← Volver al historial
+                </button>
+                <FormularioProcedimiento
+                  pacienteId={paciente.id}
+                  pacienteNombre={paciente.nombre}
+                  procedimientoId={procEditando.id}
+                  procedimientoInicial={procEditando}
+                  onGuardado={() => { setProcEditando(null); cargarDatos(); }}
+                  onEliminar={() => eliminarProcedimiento(procEditando)}
+                />
+              </div>
+            ) : (
+              <HistorialProcedimientos
+                procedimientos={procedimientos}
+                onActualizar={cargarDatos}
+                onAbrir={(p) => setProcEditando(p)}
+              />
+            )}
+          </Seccion>
         </>
       )}
     </div>

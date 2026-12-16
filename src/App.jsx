@@ -9063,7 +9063,8 @@ const ModalAgendarCitaV2 = ({ pacientes=[], pacientePre=null, tipoSugerido=null,
     if (!nombre.trim()) faltan.push("nombre");
     if (!fecha) faltan.push("fecha");
     if (!hora) faltan.push("hora");
-    if (tipo==="primera_vez") { if(!telefono.trim()) faltan.push("teléfono"); if(!String(edad).trim() && !esAsistente) faltan.push("edad"); }
+    // Teléfono y edad son OPCIONALES al agendar: a veces hay que agendar rápido o aún no se tienen
+    // los datos. Se completan después en el expediente del paciente.
     // Medicamento/dosis/origen solo son obligatorios en OBESIDAD + seguimiento. En estética (retoque o
     // procedimiento) no se receta nada, así que no se piden. La asistente NO los captura (no conoce el
     // tratamiento): solo nombre y teléfono — el médico completa el tratamiento al atender.
@@ -9192,8 +9193,8 @@ const ModalAgendarCitaV2 = ({ pacientes=[], pacientePre=null, tipoSugerido=null,
 
         {esPrim && (
           <Row>
-            <Inp label="Teléfono *" value={telefono} onChange={setTelefono} tipo="tel"/>
-            {!esAsistente && <Inp label="Edad *" value={edad} onChange={setEdad} tipo="number"/>}
+            <Inp label="Teléfono" value={telefono} onChange={setTelefono} tipo="tel"/>
+            {!esAsistente && <Inp label="Edad" value={edad} onChange={setEdad} tipo="number"/>}
             <div/>
           </Row>
         )}
