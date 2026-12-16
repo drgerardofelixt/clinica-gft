@@ -152,6 +152,7 @@ const CITA_FIELD_MAP = {
   origenUltimoCambio: 'origen_ultimo_cambio', tituloGenerado: 'titulo_generado',
   pendienteSincronizar: 'pendiente_sincronizar',
   area: 'area', modalidad: 'modalidad', procedimiento: 'procedimiento',
+  creadoPor: 'creado_por',
 }
 
 const citaToRow = (c) => ({
@@ -176,6 +177,7 @@ const citaToRow = (c) => ({
   area: c.area || null,              // 'obesidad' | 'estetica'
   modalidad: c.modalidad || null,    // 'presencial' | 'linea'
   procedimiento: c.procedimiento || null,  // nota libre: procedimiento estético solicitado
+  creado_por: c.creadoPor || null,   // quién agendó la cita
 })
 
 const rowToCita = (r) => ({
@@ -200,6 +202,7 @@ const rowToCita = (r) => ({
   area: r.area || null,
   modalidad: r.modalidad || null,
   procedimiento: r.procedimiento || null,
+  creadoPor: r.creado_por || null,
   creadoEn: r.creado_en || null,
 })
 
@@ -214,7 +217,15 @@ const citaPatchToRow = (cambios) => {
 }
 
 export const crearCita = async (cita) => {
-  const { data, error } = await supabase.from('citas').insert(citaToRow(cita)).select('*')
+  const row = citaToRow(cita)
+  let { data, error } = await supabase.from('citas').insert(row).select('*')
+  // Resiliencia: si la columna creado_por aún no existe en la BD (migración pendiente),
+  // reintenta sin ella para no romper el agendado. El resto de los datos se guardan igual.
+  if (error && /creado_por/.test(error.message || '') && 'creado_por' in row) {
+    const { creado_por, ...sinCreadoPor } = row
+    const retry = await supabase.from('citas').insert(sinCreadoPor).select('*')
+    data = retry.data; error = retry.error
+  }
   if (error) throw error
   return rowToCita(data[0])
 }

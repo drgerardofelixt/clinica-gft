@@ -759,7 +759,7 @@ const generarTituloCita = (cita) => {
 const construirCitaV2 = ({ id, googleEventId=null, calendarId=null, pacienteId=null,
   pacienteNombre="", tipo="seguimiento", medicamento=null, dosis=null, origen=null, numeroVisita=null,
   fecha, hora, estado="agendada", origenUltimoCambio="app", area=null, modalidad=null, procedimiento=null,
-  duracionMin=null } = {}) => {
+  creadoPor=null, duracionMin=null } = {}) => {
   // Estética: duración variable (la elige el doctor). Obesidad: 60 primera vez / 30 seguimiento.
   const dur = (duracionMin && duracionMin>0) ? duracionMin : (tipo === "primera_vez" ? 60 : 30);
   const cita = {
@@ -784,6 +784,7 @@ const construirCitaV2 = ({ id, googleEventId=null, calendarId=null, pacienteId=n
     area: area || null,            // 'obesidad' | 'estetica'
     modalidad: modalidad || null,  // 'presencial' | 'linea'
     procedimiento: procedimiento || null,  // nota libre (estética): procedimiento solicitado
+    creadoPor: creadoPor || null,  // quién agendó la cita (ej. 'Dr. Félix' | 'Asistente')
   };
   cita.tituloGenerado = generarTituloCita(cita);
   return cita;
@@ -1134,7 +1135,8 @@ const leerEventosOcupado = async ({ desde, hasta } = {}) => {
           allDay: !timed,
           inicio: timed ? ev.start.dateTime : (ev.start?.date || null),
           fin:    timed ? (ev.end?.dateTime || ev.start.dateTime) : (ev.end?.date || ev.start?.date || null),
-          summary: ev.summary||"Ocupado", calendario:nombreDe(id), calendarId:id });
+          summary: ev.summary||"Ocupado", descripcion: ev.description||"", ubicacion: ev.location||"",
+          calendario:nombreDe(id), calendarId:id });
       }
     }
     return out;
@@ -8131,12 +8133,46 @@ const getAvatarColor = (nombre="") => {
 };
 
 // ── Vista de Calendario completo (mes / semana / día, drag&drop, app + GCal) ──
+// Detalle ampliado de un evento (pensado para móvil): al tocar un bloque "ocupado" (evento personal de
+// Google) se abre este panel con el texto completo —título, horario, descripción y ubicación— que en la
+// cuadrícula se corta. La descripción se muestra como texto (nunca como HTML) por seguridad.
+const DetalleEvento = ({ ev, onClose }) => {
+  if (!ev) return null;
+  const fmtDiaHora = (iso) => {
+    try {
+      const { fecha, hora } = isoAInputsHmo(iso); if (!fecha) return "";
+      const d = new Date(fecha + "T00:00:00");
+      const dia = isNaN(d) ? fecha : d.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
+      return ev.allDay ? dia : `${dia} · ${hora}`;
+    } catch { return ""; }
+  };
+  const horaFin = ev.allDay ? "" : (() => { try { return isoAInputsHmo(ev.finISO).hora; } catch { return ""; } })();
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 9500, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 420, maxHeight: "80vh", overflowY: "auto", background: "var(--gft-surface)", border: "1px solid var(--gft-border-md)", borderRadius: 14, boxShadow: "0 24px 60px rgba(0,0,0,.6)", padding: 18 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+          <div style={{ fontSize: 16, fontWeight: 800, color: "var(--gft-text)", lineHeight: 1.3 }}>🔒 {ev.titulo || "Evento"}</div>
+          <button onClick={onClose} aria-label="Cerrar" style={{ border: "none", background: "transparent", fontSize: 24, lineHeight: 1, color: "var(--gft-text-muted)", cursor: "pointer", flexShrink: 0 }}>×</button>
+        </div>
+        <div style={{ fontSize: 12.5, color: "var(--gft-text-muted)", marginTop: 6 }}>{[fmtDiaHora(ev.iniISO), horaFin && `– ${horaFin}`].filter(Boolean).join(" ")}</div>
+        {ev.calendario && <div style={{ fontSize: 12, color: "var(--gft-text-muted)", marginTop: 2 }}>Calendario: {ev.calendario}</div>}
+        {ev.ubicacion && <div style={{ fontSize: 13, color: "var(--gft-text)", marginTop: 12 }}><b>Ubicación:</b> {ev.ubicacion}</div>}
+        {ev.descripcion
+          ? <div style={{ fontSize: 13, color: "var(--gft-text)", marginTop: 12, whiteSpace: "pre-wrap", lineHeight: 1.45, wordBreak: "break-word" }}>{ev.descripcion}</div>
+          : <div style={{ fontSize: 12.5, color: "var(--gft-text-muted)", marginTop: 12, fontStyle: "italic" }}>Este evento no tiene descripción en Google Calendar.</div>}
+        <div style={{ fontSize: 11, color: "var(--gft-text-muted)", marginTop: 16 }}>Evento personal de Google Calendar (solo lectura).</div>
+      </div>
+    </div>
+  );
+};
+
 const Calendario = ({citasV2=[], ocupado=[], onEditar, onVer, onRecordar, onCancelar, onTerminar, pacById, gcalNode=null, onNueva, rail=null}) => {
   const fmtD = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
   const [vista, setVista] = useState("semana");        // mes | semana | dia
   const [refStr, setRefStr] = useState(() => fmtD(new Date()));
   const [overKey, setOverKey] = useState(null);        // (legacy, sin drag)
   const [menu, setMenu] = useState(null);              // menú contextual de cita: {cita, x, y}
+  const [detEv, setDetEv] = useState(null);            // detalle de evento personal de Google (solo lectura)
   const [railDia, setRailDia] = useState(null);        // día seleccionado: el rail muestra sus citas (fecha "YYYY-MM-DD")
 
   const ref = new Date(refStr+"T00:00:00");
@@ -8165,6 +8201,7 @@ const Calendario = ({citasV2=[], ocupado=[], onEditar, onVer, onRecordar, onCanc
     const {fecha,hora} = isoAInputsHmo(o.inicio);
     const dur = (o.inicio && o.fin) ? Math.max(15, Math.round((new Date(o.fin)-new Date(o.inicio))/60000)) : 30;
     return { key:"oc-"+i, fecha, hora:hora||"00:00", dur, nombre:o.summary||"Ocupado", calendario:o.calendario,
+      descripcion:o.descripcion||"", ubicacion:o.ubicacion||"", iniISO:o.inicio, finISO:o.fin||o.inicio,
       iniMs:new Date(o.inicio).getTime(), finMs:new Date(o.fin||o.inicio).getTime() };
   });
   const ocupDe = (fecha) => ocupEv.filter(e=>e.fecha===fecha);
@@ -8254,9 +8291,10 @@ const Calendario = ({citasV2=[], ocupado=[], onEditar, onVer, onRecordar, onCanc
 
   // Bloque "ocupado" (calendario personal, solo lectura): estilo gris rayado con candado.
   const BloqueOcupado = ({e, compact}) => (
-    <div title={`🔒 ${e.hora} · ${e.nombre}${e.calendario?" ("+e.calendario+")":""} — ocupado (solo lectura)`}
+    <div onClick={(ev)=>{ ev.stopPropagation(); setDetEv({ titulo:e.nombre, descripcion:e.descripcion, ubicacion:e.ubicacion, calendario:e.calendario, iniISO:e.iniISO, finISO:e.finISO, allDay:false }); }}
+      title={`🔒 ${e.hora} · ${e.nombre}${e.calendario?" ("+e.calendario+")":""} — toca para ver el detalle`}
       style={{background:"repeating-linear-gradient(45deg,#9CA3AF22,#9CA3AF22 4px,#9CA3AF33 4px,#9CA3AF33 8px)",
-        borderLeft:"3px solid #9CA3AF", borderRadius:6, padding:compact?"1px 5px":"3px 7px", margin:"2px 0",
+        borderLeft:"3px solid #9CA3AF", borderRadius:6, padding:compact?"1px 5px":"3px 7px", margin:"2px 0", cursor:"pointer",
         fontSize:compact?9:11, color:"var(--gft-text-muted)", overflow:"hidden", whiteSpace:"nowrap", textOverflow:"ellipsis"}}>
       🔒 {!compact && <b>{e.hora} </b>}{e.nombre}
     </div>
@@ -8471,6 +8509,9 @@ const Calendario = ({citasV2=[], ocupado=[], onEditar, onVer, onRecordar, onCanc
         </div>
       </div>
 
+      {/* Detalle de evento personal de Google (al tocar un bloque "ocupado") */}
+      {detEv && <DetalleEvento ev={detEv} onClose={()=>setDetEv(null)}/>}
+
       {/* Menú contextual (referencia 5a): popover con íconos SVG */}
       {menu && (()=>{
         const c = menu.cita;
@@ -8518,6 +8559,9 @@ const Calendario = ({citasV2=[], ocupado=[], onEditar, onVer, onRecordar, onCanc
                 {c.procedimiento && (
                   <div style={{fontSize:10.5,color:"var(--gft-accent-text)",fontWeight:600,marginTop:3,
                     whiteSpace:"normal",lineHeight:1.3}}>{c.area==="estetica"?"Procedimiento":"Nota"}: {c.procedimiento}</div>
+                )}
+                {c.creadoPor && (
+                  <div style={{fontSize:10,color:"var(--gft-text-muted)",marginTop:3}}>Agendó: <b style={{color:"var(--gft-text-2)"}}>{c.creadoPor}</b></div>
                 )}
               </div>
               {items.map(it=>(
@@ -9063,6 +9107,7 @@ const ModalAgendarCitaV2 = ({ pacientes=[], pacientePre=null, tipoSugerido=null,
         origen: esEstetica ? null : (origen||null),
         procedimiento: procedimiento.trim()||null,   // nota libre: aplica a obesidad y estética
         duracionMin: esEstetica ? (parseInt(duracionEst)||30) : null,
+        creadoPor: esAsistente ? "Asistente" : "Dr. Félix",
         fecha, hora, area, modalidad });
       cita.pendienteSincronizar = true; // se baja a false si Google la sincroniza enseguida
       const creada = await crearCita(cita);
@@ -11031,6 +11076,7 @@ const Dashboard = ({esAsistente=false, onCerrarSesion, pacientes, onVer, onOrden
   const [citasV2, setCitasV2] = useState([]);
   const [citaEditar, setCitaEditar] = useState(null);
   const [ocupadoV2, setOcupadoV2] = useState([]);   // bloques de calendarios personales (solo lectura)
+  const [detEvDash, setDetEvDash] = useState(null); // detalle de evento personal al tocarlo en "Siguen hoy"
   const [avisoSync, setAvisoSync] = useState("");    // toast discreto de cambios traídos de Google
   const recargarCitas = async () => {
     try {
@@ -11697,8 +11743,9 @@ const Dashboard = ({esAsistente=false, onCerrarSesion, pacientes, onVer, onOrden
                       if (it.kind==="bloqueo"){
                         const o=it.o;
                         return (
-                          <div key={"blq-"+i} style={{padding:"9px 0",borderBottom:!ultimo?"1px solid var(--gft-border)":"none",
-                            display:"flex",alignItems:"center",gap:10,opacity:0.85}} title={`${o._hora||""} · ${o.summary} — bloqueo personal (no cuenta como cita)`}>
+                          <div key={"blq-"+i} onClick={()=>setDetEvDash({ titulo:o.summary, descripcion:o.descripcion, ubicacion:o.ubicacion, calendario:o.calendario, iniISO:o.inicio, finISO:o.fin, allDay:o.allDay })}
+                            style={{padding:"9px 0",borderBottom:!ultimo?"1px solid var(--gft-border)":"none",
+                            display:"flex",alignItems:"center",gap:10,opacity:0.85,cursor:"pointer"}} title={`${o._hora||""} · ${o.summary} — toca para ver el detalle`}>
                             <div style={{fontFamily:"var(--gft-font-data)",fontSize:17,fontWeight:700,color:"var(--gft-text-muted)",minWidth:44,textAlign:"center"}}>{o._hora||"—"}</div>
                             <div style={{flex:1,minWidth:0}}>
                               <div style={{fontSize:13,fontWeight:600,color:"var(--gft-text-muted)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🔒 {o.summary}</div>
@@ -11956,6 +12003,9 @@ const Dashboard = ({esAsistente=false, onCerrarSesion, pacientes, onVer, onOrden
                 gcalNode={esAsistente ? null : gcalNode} onNueva={()=>onAgendar&&onAgendar(null)} rail={rail}/>
             );
           })()}
+
+          {/* Detalle de evento personal de Google al tocarlo en "Siguen hoy" */}
+          {detEvDash && <DetalleEvento ev={detEvDash} onClose={()=>setDetEvDash(null)}/>}
 
           {/* Resumen del lote: pacientes de mañana SIN teléfono (resolver individualmente) */}
           {loteSinTel && (
