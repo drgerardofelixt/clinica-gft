@@ -37,7 +37,7 @@ const cargarImg = (url) => new Promise((resolve) => {
   img.src = url;
 });
 
-const ComparativoEvolucion = ({ pacienteId, pacienteNombre = '' }) => {
+const ComparativoEvolucion = ({ pacienteId, pacienteNombre = '', recargar = 0 }) => {
   const [sesiones, setSesiones] = useState([]); // [{ key, label, fecha, fotos: {angulo: url} }]
   const [angulos, setAngulos] = useState([]);
   const [modo, setModo] = useState('inicio-ultima'); // 'inicio-ultima' | 'todas'
@@ -51,14 +51,7 @@ const ComparativoEvolucion = ({ pacienteId, pacienteNombre = '' }) => {
       setLoading(true);
       setError(null);
 
-      // Fotos de inicio (consulta inicial): la más antigua = baseline
-      const { data: cons } = await supabase
-        .from('consultas_iniciales_estetica')
-        .select('created_at, foto_frontal_url, foto_perfil_d_url, foto_perfil_i_url, foto_3cuartos_d_url, foto_3cuartos_i_url')
-        .eq('paciente_id', pacienteId)
-        .order('created_at', { ascending: true });
-
-      // Fotos de seguimiento (otros ángulos / sesiones posteriores) con fecha
+      // Fuente principal: sistema único fotos_estetica (ángulo + fecha)
       let extra = [];
       try {
         const { data: fx } = await supabase
@@ -69,16 +62,26 @@ const ComparativoEvolucion = ({ pacienteId, pacienteNombre = '' }) => {
         extra = fx || [];
       } catch { extra = []; }
 
+      // Solo si aún no hay nada migrado, se cae al baseline viejo por columnas.
+      let cons = [];
+      if (extra.length === 0) {
+        const { data } = await supabase
+          .from('consultas_iniciales_estetica')
+          .select('created_at, foto_frontal_url, foto_perfil_d_url, foto_perfil_i_url, foto_3cuartos_d_url, foto_3cuartos_i_url')
+          .eq('paciente_id', pacienteId)
+          .order('created_at', { ascending: true });
+        cons = data || [];
+      }
+
       // Agrupar todo por día -> sesión
       const porDia = new Map(); // diaISO -> { fecha, fotos: {angulo:url} }
       const add = (dia, angulo, url) => {
         if (!url) return;
         if (!porDia.has(dia)) porDia.set(dia, { fecha: dia, fotos: {} });
-        // si ya hay ese ángulo ese día, conserva el primero
         if (!porDia.get(dia).fotos[angulo]) porDia.get(dia).fotos[angulo] = url;
       };
 
-      (cons || []).forEach((c) => {
+      cons.forEach((c) => {
         const dia = diaISO(c.created_at);
         STD.forEach((s) => add(dia, s.angulo, c[s.col]));
       });
@@ -111,7 +114,7 @@ const ComparativoEvolucion = ({ pacienteId, pacienteNombre = '' }) => {
     }
   }, [pacienteId]);
 
-  useEffect(() => { if (pacienteId) cargar(); }, [pacienteId, cargar]);
+  useEffect(() => { if (pacienteId) cargar(); }, [pacienteId, cargar, recargar]);
 
   // Sesiones a mostrar según el modo
   const sesionesVista = modo === 'todas' || sesiones.length <= 2

@@ -4,10 +4,8 @@ import HistorialProcedimientos from './HistorialProcedimientos';
 import FormularioProcedimiento from './componentes/FormularioProcedimiento';
 import HistoriaClinicaForm from './componentes/HistoriaClinicaForm';
 import NotaConsultaEstetica from './componentes/NotaConsultaEstetica';
-import CargadorFotos from './componentes/CargadorFotos';
-import FotosAdicionales from './componentes/FotosAdicionales';
+import FotosPaciente from './componentes/FotosPaciente';
 import ComparativoEvolucion from './componentes/ComparativoEvolucion';
-import GaleriaAntesDesp from './vistas/GaleriaAntesDesp';
 import AnalizadorIAVision from './componentes/AnalizadorIAVision';
 import ConsentimientosEstetica from './componentes/ConsentimientosEstetica';
 
@@ -50,6 +48,7 @@ export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicia
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const [procEditando, setProcEditando] = useState(null); // procedimiento del historial abierto para editar
+  const [fotosVersion, setFotosVersion] = useState(0); // sube al cambiar fotos → refresca el comparativo y las fotos de IA
   // Acordeón: varias secciones pueden estar abiertas. Por defecto, historia clínica y
   // "procedimiento de hoy" abiertas (lo primero que hace el doctor en la consulta).
   const [abiertas, setAbiertas] = useState({
@@ -79,21 +78,35 @@ export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicia
       if (err1) throw err1;
       setProcedimientos(procs || []);
 
-      // Fotos iniciales (alimentan la galería y el análisis IA aunque no se re-suban hoy)
-      const { data: cons } = await supabase
-        .from('consultas_iniciales_estetica')
-        .select('foto_frontal_url, foto_perfil_d_url, foto_perfil_i_url, foto_3cuartos_d_url, foto_3cuartos_i_url')
+      // Fotos para el análisis IA: se arman desde el sistema único (fotos_estetica),
+      // tomando la MÁS RECIENTE de cada ángulo facial estándar. Si aún no hay nada
+      // migrado, se cae al modelo viejo por columnas (consultas_iniciales_estetica).
+      const IA_ANGULOS = {
+        'Frontal': 'frontal', 'Perfil derecho': 'perfil_d', 'Perfil izquierdo': 'perfil_i',
+        '3/4 derecho': 'tres_cuartos_d', '3/4 izquierdo': 'tres_cuartos_i',
+      };
+      const fotosIA = {};
+      const { data: fx } = await supabase
+        .from('fotos_estetica')
+        .select('angulo, url, fecha, created_at')
         .eq('paciente_id', paciente.id)
-        .maybeSingle();
-      if (cons) {
-        setFotos({
-          frontal: cons.foto_frontal_url || '',
-          perfil_d: cons.foto_perfil_d_url || '',
-          perfil_i: cons.foto_perfil_i_url || '',
-          tres_cuartos_d: cons.foto_3cuartos_d_url || '',
+        .order('fecha', { ascending: true })
+        .order('created_at', { ascending: true });
+      (fx || []).forEach((f) => { const k = IA_ANGULOS[f.angulo]; if (k) fotosIA[k] = f.url; }); // asc → se queda la más reciente
+
+      if (Object.keys(fotosIA).length === 0) {
+        const { data: cons } = await supabase
+          .from('consultas_iniciales_estetica')
+          .select('foto_frontal_url, foto_perfil_d_url, foto_perfil_i_url, foto_3cuartos_d_url, foto_3cuartos_i_url')
+          .eq('paciente_id', paciente.id)
+          .maybeSingle();
+        if (cons) Object.assign(fotosIA, {
+          frontal: cons.foto_frontal_url || '', perfil_d: cons.foto_perfil_d_url || '',
+          perfil_i: cons.foto_perfil_i_url || '', tres_cuartos_d: cons.foto_3cuartos_d_url || '',
           tres_cuartos_i: cons.foto_3cuartos_i_url || '',
         });
       }
+      setFotos(fotosIA);
     } catch (e) {
       setError(String(e.message || e));
       console.error('Error cargando estética:', e);
@@ -153,21 +166,15 @@ export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicia
             <HistoriaClinicaForm pacienteId={paciente.id} paciente={paciente} />
           </Seccion>
 
-          {/* 3. FOTOS ANTES / DESPUÉS (antes del procedimiento de hoy) */}
+          {/* 3. FOTOS (sistema único: cada foto con su ángulo y fecha; inicio y seguimiento juntos) */}
           <Seccion
-            icono="📸" titulo="Fotos antes / después"
-            sub="Sube los 5 ángulos estándar y agrega otros ángulos que necesites"
+            icono="📸" titulo="Fotos del paciente"
+            sub="Cada foto con su ángulo y fecha; inicio y seguimientos en el mismo lugar"
             abierta={abiertas.fotos} onToggle={() => toggle('fotos')}
           >
-            <CargadorFotos pacienteId={paciente.id} fotosExistentes={fotos} onFotosGuardadas={(f) => setFotos(f)} />
+            <FotosPaciente pacienteId={paciente.id} onCambio={() => { setFotosVersion((v) => v + 1); cargarDatos(); }} />
             <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #eef2f7' }}>
-              <FotosAdicionales pacienteId={paciente.id} />
-            </div>
-            <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #eef2f7' }}>
-              <ComparativoEvolucion pacienteId={paciente.id} pacienteNombre={paciente.nombre} />
-            </div>
-            <div style={{ marginTop: 16 }}>
-              <GaleriaAntesDesp pacienteId={paciente.id} />
+              <ComparativoEvolucion pacienteId={paciente.id} pacienteNombre={paciente.nombre} recargar={fotosVersion} />
             </div>
           </Seccion>
 
