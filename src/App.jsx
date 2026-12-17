@@ -6818,7 +6818,7 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
           {/* Selector de módulo: Obesidad vs Estética (módulos separados, estilo tarjeta) */}
           <div style={{display:"flex",gap:10,marginTop:14}}>
             {[["obesidad","🩺","Obesidad","Peso · composición · GLP-1","var(--gft-accent)"],
-              ["estetica","💉","Estética","Procedimientos · fotos · IA","#C77DAE"]].map(([m,ic,lb,sub,col])=>{
+              ["estetica","💉","Estética","Procedimientos · fotos · IA","#0E7490"]].map(([m,ic,lb,sub,col])=>{
               const activo = modulo===m;
               return (
                 <button key={m} onClick={()=>{ if(!activo) setTab(m==="estetica"?"estetica":"progreso"); }}
@@ -6883,7 +6883,7 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
           {/* En estética: botón para agendar (lo demás vive en el módulo de estética) */}
           {modulo==="estetica" && (
           <div className="gft-action-bar" style={{marginBottom:0}}>
-            <button className="gft-action-btn" style={{background:"#C77DAE",color:"#fff",borderColor:"#C77DAE"}} onClick={()=>{ setEstSub("nueva-consulta"); setEstNuevaToken(v=>v+1); }}>+ Nueva consulta</button>
+            <button className="gft-action-btn" style={{background:"#0E7490",color:"#fff",borderColor:"#0E7490"}} onClick={()=>{ setEstSub("nueva-consulta"); setEstNuevaToken(v=>v+1); }}>+ Nueva consulta</button>
             <button className="gft-action-btn" onClick={()=>setShowAgenda(true)}>📅 Agendar</button>
             {proxCitaFecha&&(
               <button className="gft-action-btn" style={{color:"var(--gft-accent)",borderColor:"var(--gft-accent-dim)"}}>
@@ -7559,7 +7559,7 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
                 <div style={{fontSize:11.5,color:"var(--gft-text-muted,#666)",marginTop:3}}>Peso, composición, GLP-1</div>
               </button>
               <button onClick={()=>{ setShowTipoConsulta(false); irAEstetica("nueva-consulta"); }}
-                style={{flex:1,cursor:"pointer",border:"2px solid #C77DAE",borderRadius:14,
+                style={{flex:1,cursor:"pointer",border:"2px solid #0E7490",borderRadius:14,
                   padding:"20px 12px",background:"transparent",color:"inherit",textAlign:"center"}}>
                 <div style={{fontSize:34,marginBottom:8}}>💉</div>
                 <div style={{fontWeight:800,fontSize:15}}>Estética</div>

@@ -45,13 +45,13 @@ export default function ListaPrecios() {
           placeholder="Buscar… ej. Botox, Clarity, labios, ácido hialurónico"
           style={{
             width: '100%', padding: '13px 16px', fontSize: 16, boxSizing: 'border-box',
-            border: '2px solid #C77DAE', borderRadius: 12, outline: 'none',
+            border: '2px solid #0E7490', borderRadius: 12, outline: 'none',
           }}
         />
         {q.trim() && (
           <div style={{ fontSize: 12, color: '#777', marginTop: 6 }}>
             {totalFiltrado} resultado{totalFiltrado !== 1 ? 's' : ''}
-            <button onClick={() => setQ('')} style={{ marginLeft: 10, background: 'none', border: 'none', color: '#C77DAE', cursor: 'pointer', fontWeight: 600 }}>limpiar</button>
+            <button onClick={() => setQ('')} style={{ marginLeft: 10, background: 'none', border: 'none', color: '#0E7490', cursor: 'pointer', fontWeight: 600 }}>limpiar</button>
           </div>
         )}
       </div>
