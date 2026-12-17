@@ -8695,7 +8695,9 @@ const TIPO_ABREV_CITA = { primera_vez:"PRIM", seguimiento:"SEG", procedimiento:"
 const COLOR_TIPO_CITA = { primera_vez:"var(--gft-success)", seguimiento:"var(--gft-accent)" };
 // Color de la cita en la agenda: Estética tiene su propia paleta (naranja/amarillo oscuros) para
 // distinguirla de Obesidad (verde/azul), tanto en primera vez como en seguimiento.
-const COLOR_ESTETICA_CITA = { primera_vez:"#C2410C", seguimiento:"#CA8A04", procedimiento:"#C2410C", retoque:"#0D9488" };
+// Estética: solo "Primera vez" se distingue (rojo). Seguimiento, retoque y nuevo
+// procedimiento son visitas de regreso y comparten el mismo color (ámbar).
+const COLOR_ESTETICA_CITA = { primera_vez:"#C2410C", seguimiento:"#CA8A04", procedimiento:"#CA8A04", retoque:"#CA8A04" };
 const colorDeCita = (c) => {
   if (c && c.area === "estetica") return COLOR_ESTETICA_CITA[c.tipo] || COLOR_ESTETICA_CITA.primera_vez;
   return COLOR_TIPO_CITA[c?.tipo] || "var(--gft-success)";
