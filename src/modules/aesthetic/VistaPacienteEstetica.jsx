@@ -42,7 +42,7 @@ const Seccion = ({ icono, titulo, sub, abierta, onToggle, badge, children }) => 
 // Mapea el acceso rápido del expediente (vista) a la sección que debe abrirse.
 const SECCION_POR_VISTA = { galeria: 'fotos', consentimientos: 'consent', 'nueva-consulta': 'hoy', expediente: 'historia' };
 
-export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicial = null, onUpdate }) => {
+export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicial = null, nuevaConsulta = 0, onUpdate }) => {
   const [procedimientos, setProcedimientos] = useState([]);
   const [fotos, setFotos] = useState({});
   const [cargando, setCargando] = useState(true);
@@ -64,6 +64,13 @@ export const VistaPacienteEstetica = ({ paciente, firmaB64 = null, seccionInicia
     const sec = SECCION_POR_VISTA[seccionInicial];
     if (sec) setAbiertas((s) => ({ ...s, [sec]: true }));
   }, [seccionInicial]);
+
+  // "Nueva consulta" desde el encabezado: abre nota + fotos + procedimiento de hoy y sube arriba.
+  useEffect(() => {
+    if (!nuevaConsulta) return;
+    setAbiertas((s) => ({ ...s, nota: true, fotos: true, hoy: true }));
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* noop */ }
+  }, [nuevaConsulta]);
 
   const cargarDatos = async () => {
     try {

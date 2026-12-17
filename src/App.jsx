@@ -6330,6 +6330,8 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
   const [doc, setDoc] = useState(null);
   const [showTipoConsulta, setShowTipoConsulta] = useState(false); // selector Obesidad / Estética al tocar "Nueva consulta"
   const [estSub, setEstSub] = useState("expediente"); // sub-vista del módulo de estética (controlada desde el perfil)
+  const [estNuevaToken, setEstNuevaToken] = useState(0); // "Nueva consulta" en estética: abre nota + procedimiento de hoy
+  const [ultimoProcEst, setUltimoProcEst] = useState(null); // último procedimiento estético (resumen del encabezado)
   // Abre la pestaña de estética directo en la sub-vista indicada (expediente | nueva-consulta | galeria | consentimientos)
   const irAEstetica = (sub) => { setEstSub(sub); setTab("estetica"); };
   const [conFirmaLabs, setConFirmaLabs] = useState(false);
@@ -6548,10 +6550,28 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
   }, [p?.id, citasRefresh]);
   const proxCitaFecha = proxCitaV2 ? isoAInputsHmo(proxCitaV2.inicio).fecha : null;
 
+  // Resumen del encabezado: último procedimiento estético (tipo + fecha)
+  useEffect(() => {
+    let vivo = true;
+    supabase.from('procedimientos_esteticos')
+      .select('tipo_procedimiento, fecha_procedimiento')
+      .eq('paciente_id', p.id)
+      .order('fecha_procedimiento', { ascending: false })
+      .limit(1)
+      .then(({ data }) => { if (vivo) setUltimoProcEst(data?.[0] || null); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [p?.id]);
+
   const _nLabs = (p.resultadosLabs||[]).length + (p.laboratorios||[]).length;
   // Módulo activo: Obesidad (métricas + pestañas) vs Estética (pantalla única).
   // Se deriva de la pestaña: estética es su propio módulo, no una pestaña de obesidad.
   const modulo = tab === "estetica" ? "estetica" : "obesidad";
+  // Datos de resumen para el encabezado (panel general)
+  const fnacResumen = p.fechaNacimiento ? fmtF(p.fechaNacimiento) : null;
+  const medResumen = formatearTratamiento(tratamientoEfectivo(p));
+  const dosisResumen = p.ci?.dosis || "";
+  const ultVisita = [ultima?.fecha, ultimoProcEst?.fecha_procedimiento].filter(Boolean).sort().pop() || null;
   // Pestañas SOLO del módulo de obesidad (estética ya no es pestaña: es un módulo aparte)
   const TABS = [
     {id:"progreso",l:"📊 Progreso"},
@@ -6767,28 +6787,55 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
             <div style={{flex:1,minWidth:0}}>
               <div className="gft-patient-info__name">{p.nombre}</div>
               <div className="gft-patient-info__sub">
-                {p.edad} años · {p.sexo} · {p.talla} cm
+                {[p.edad&&`${p.edad} años`, p.sexo, p.talla&&`${p.talla} cm`, fnacResumen&&`Nac. ${fnacResumen}`].filter(Boolean).join(" · ")}
               </div>
-              {/* Chips: GLP-1 + tipo de paciente */}
-              <div style={{display:"flex",gap:6,flexWrap:"wrap",marginTop:6}}>
-                {(()=>{ const m=formatearTratamiento(tratamientoEfectivo(p)); return m?<span className="gft-pill gft-pill--purple">💊 {m}</span>:null; })()}
-                <span className={"gft-badge "+(_hasRealConsultas?"gft-badge--seguimiento":"gft-badge--primera")}>{_hasRealConsultas?"Seguimiento":"Primera vez"}</span>
-              </div>
-              <div style={{marginTop:6,fontSize:11,color:"var(--gft-text-muted)"}}>Exp: {(p.id||"").slice(-6).toUpperCase()}</div>
+              <span style={{display:"inline-block",marginTop:6,fontSize:11,color:"var(--gft-text-muted)"}}>Exp: {(p.id||"").slice(-6).toUpperCase()}</span>
             </div>
+            <span className={"gft-badge "+(_hasRealConsultas?"gft-badge--seguimiento":"gft-badge--primera")} style={{alignSelf:"flex-start",flexShrink:0}}>{_hasRealConsultas?"Seguimiento":"Primera vez"}</span>
           </div>
 
-          {/* Selector de módulo: Obesidad vs Estética (panel general arriba, módulos separados) */}
-          <div style={{display:"flex",gap:8,marginTop:14}}>
-            {[["obesidad","🩺","Obesidad"],["estetica","💉","Estética"]].map(([m,ic,lb])=>(
-              <button key={m} onClick={()=>{ if(modulo!==m) setTab(m==="estetica"?"estetica":"progreso"); }}
-                style={{flex:1,padding:"12px 10px",borderRadius:10,cursor:"pointer",fontWeight:800,fontSize:15,
-                  border:"1px solid "+(modulo===m?"var(--gft-accent)":"var(--gft-border)"),
-                  background:modulo===m?"var(--gft-accent)":"var(--gft-surface-2)",
-                  color:modulo===m?"#fff":"var(--gft-text)"}}>
-                {ic} {lb}
-              </button>
-            ))}
+          {/* Resumen rápido: datos clave (peso, última visita, tratamiento / último procedimiento) */}
+          {(()=>{
+            const chips = [];
+            if (ultima?.peso) chips.push(["Peso", `${ultima.peso} kg`]);
+            if (p.pesoObjetivo) chips.push(["Objetivo", `${p.pesoObjetivo} kg`]);
+            if (ultVisita) chips.push(["Última visita", fmtF(ultVisita)]);
+            if (medResumen) chips.push(["Tratamiento", [medResumen, dosisResumen].filter(Boolean).join(" ")]);
+            else if (ultimoProcEst) chips.push(["Últ. procedimiento", `${ultimoProcEst.tipo_procedimiento||"Estética"}${ultimoProcEst.fecha_procedimiento?` · ${fmtF(ultimoProcEst.fecha_procedimiento)}`:""}`]);
+            if (!chips.length) return null;
+            return (
+              <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:12}}>
+                {chips.map(([l,v])=>(
+                  <div key={l} style={{background:"var(--gft-surface-2)",border:"1px solid var(--gft-border)",borderRadius:10,padding:"6px 12px",minWidth:0}}>
+                    <div style={{fontSize:9.5,fontWeight:800,letterSpacing:0.5,textTransform:"uppercase",color:"var(--gft-text-muted)"}}>{l}</div>
+                    <div style={{fontSize:13,fontWeight:700,color:"var(--gft-text)",whiteSpace:"nowrap"}}>{v}</div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+
+          {/* Selector de módulo: Obesidad vs Estética (módulos separados, estilo tarjeta) */}
+          <div style={{display:"flex",gap:10,marginTop:14}}>
+            {[["obesidad","🩺","Obesidad","Peso · composición · GLP-1","var(--gft-accent)"],
+              ["estetica","💉","Estética","Procedimientos · fotos · IA","#C77DAE"]].map(([m,ic,lb,sub,col])=>{
+              const activo = modulo===m;
+              return (
+                <button key={m} onClick={()=>{ if(!activo) setTab(m==="estetica"?"estetica":"progreso"); }}
+                  style={{flex:1,display:"flex",alignItems:"center",gap:12,padding:"14px 16px",borderRadius:14,cursor:"pointer",textAlign:"left",
+                    transition:"all .15s ease",
+                    border:"1.5px solid "+(activo?col:"var(--gft-border)"),
+                    background:activo?col:"var(--gft-surface-2)",
+                    color:activo?"#fff":"var(--gft-text)",
+                    boxShadow:activo?`0 6px 18px -6px ${col}`:"none"}}>
+                  <span style={{fontSize:26,lineHeight:1,opacity:activo?1:0.8}}>{ic}</span>
+                  <span style={{display:"flex",flexDirection:"column",minWidth:0}}>
+                    <span style={{fontWeight:800,fontSize:16}}>{lb}</span>
+                    <span style={{fontSize:11,opacity:activo?0.92:0.6,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{sub}</span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Métricas principales (solo módulo obesidad) */}
@@ -6818,7 +6865,7 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
           {/* Acciones del módulo obesidad */}
           {modulo==="obesidad" && (
           <div className="gft-action-bar" style={{marginBottom:0}}>
-            <button className="gft-action-btn" style={{background:"var(--gft-accent)",color:"#fff",borderColor:"var(--gft-accent)"}} onClick={()=>setShowTipoConsulta(true)}>+ Nueva consulta</button>
+            <button className="gft-action-btn" style={{background:"var(--gft-accent)",color:"#fff",borderColor:"var(--gft-accent)"}} onClick={()=>setShowC(true)}>+ Nueva consulta</button>
             <button className="gft-action-btn" style={{background:"var(--gft-accent)",color:"#fff",borderColor:"var(--gft-accent)"}} onClick={()=>setShowR(true)}>💊 Receta</button>
             <button className="gft-action-btn" style={{background:"var(--gft-accent)",color:"#fff",borderColor:"var(--gft-accent)"}} onClick={()=>setDoc({tipo:"progreso"})}>📊 Reporte</button>
             <button className="gft-action-btn" onClick={()=>setShowAgenda(true)}>📅 Agendar</button>
@@ -6836,6 +6883,7 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
           {/* En estética: botón para agendar (lo demás vive en el módulo de estética) */}
           {modulo==="estetica" && (
           <div className="gft-action-bar" style={{marginBottom:0}}>
+            <button className="gft-action-btn" style={{background:"#C77DAE",color:"#fff",borderColor:"#C77DAE"}} onClick={()=>{ setEstSub("nueva-consulta"); setEstNuevaToken(v=>v+1); }}>+ Nueva consulta</button>
             <button className="gft-action-btn" onClick={()=>setShowAgenda(true)}>📅 Agendar</button>
             {proxCitaFecha&&(
               <button className="gft-action-btn" style={{color:"var(--gft-accent)",borderColor:"var(--gft-accent-dim)"}}>
@@ -7450,7 +7498,7 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
           )
         )}
         {tab==="estetica" && (
-          <EstheticModule paciente={p} firmaB64={firmaB64||IMG_FIRMA} vista={estSub} onVista={setEstSub}/>
+          <EstheticModule paciente={p} firmaB64={firmaB64||IMG_FIRMA} vista={estSub} onVista={setEstSub} nuevaConsulta={estNuevaToken}/>
         )}
 
         {tab==="hc" && (
@@ -8590,6 +8638,9 @@ const Calendario = ({citasV2=[], ocupado=[], onEditar, onVer, onRecordar, onCanc
                 {c.procedimiento && (
                   <div style={{fontSize:10.5,color:"var(--gft-accent-text)",fontWeight:600,marginTop:3,
                     whiteSpace:"normal",lineHeight:1.3}}>{c.area==="estetica"?"Procedimiento":"Nota"}: {c.procedimiento}</div>
+                )}
+                {c.medicamento && (
+                  <div style={{fontSize:10.5,color:"var(--gft-text-2)",fontWeight:600,marginTop:3}}>💊 {c.medicamento}{c.dosis?" "+c.dosis:""}{c.origen?` · ${ORIGEN_NOMBRE[c.origen]||c.origen}`:""}</div>
                 )}
                 {c.creadoPor && (
                   <div style={{fontSize:10,color:"var(--gft-text-muted)",marginTop:3}}>Agendó: <b style={{color:"var(--gft-text-2)"}}>{c.creadoPor}</b></div>
@@ -11807,8 +11858,10 @@ const Dashboard = ({esAsistente=false, onCerrarSesion, pacientes, onVer, onOrden
                                 textOverflow:"ellipsis",whiteSpace:"nowrap",textDecoration:cancelada?"line-through":"none"}}>{c.pacienteNombre}</div>
                               <div style={{fontSize:11,color:"var(--gft-text-muted)",overflow:"hidden",
                                 textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
-                                {(TIPO_ABREV_CITA[c.tipo]||c.tipo)}{[medTxt,c.origen].filter(Boolean).length?" · "+[medTxt,c.origen].filter(Boolean).join(" · "):""}
+                                {(TIPO_ABREV_CITA[c.tipo]||c.tipo)}
                               </div>
+                              {medTxt && <div style={{fontSize:11,color:"var(--gft-text-2)",fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>💊 {medTxt}{c.origen?` · ${ORIGEN_NOMBRE[c.origen]||c.origen}`:""}</div>}
+                              {c.creadoPor && <div style={{fontSize:10,color:"var(--gft-text-muted)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>Agendó: <b style={{color:"var(--gft-text-2)"}}>{c.creadoPor}</b></div>}
                             </div>
                             {terminada && (
                               <span style={{flexShrink:0,fontSize:10,fontWeight:700,color:"var(--gft-success)",
@@ -11872,8 +11925,10 @@ const Dashboard = ({esAsistente=false, onCerrarSesion, pacientes, onVer, onOrden
                                 textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{c.pacienteNombre}</div>
                               <div style={{fontSize:11,color:"var(--gft-text-muted)",overflow:"hidden",
                                 textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
-                                {(TIPO_ABREV_CITA[c.tipo]||c.tipo)}{[medTxt,c.origen].filter(Boolean).length?" · "+[medTxt,c.origen].filter(Boolean).join(" · "):""}
+                                {(TIPO_ABREV_CITA[c.tipo]||c.tipo)}
                               </div>
+                              {medTxt && <div style={{fontSize:11,color:"var(--gft-text-2)",fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>💊 {medTxt}{c.origen?` · ${ORIGEN_NOMBRE[c.origen]||c.origen}`:""}</div>}
+                              {c.creadoPor && <div style={{fontSize:10,color:"var(--gft-text-muted)",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>Agendó: <b style={{color:"var(--gft-text-2)"}}>{c.creadoPor}</b></div>}
                             </div>
                           </div>
                           <div style={{display:"flex",gap:6,marginTop:8,justifyContent:"flex-end",flexWrap:"wrap"}} onClick={e=>e.stopPropagation()}>
