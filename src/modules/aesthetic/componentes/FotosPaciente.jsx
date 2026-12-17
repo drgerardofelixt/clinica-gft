@@ -67,6 +67,23 @@ const FotosPaciente = ({ pacienteId, onCambio = () => {} }) => {
           leg.push({ id: 'leg-' + col + '-' + row.created_at, angulo: ang, url: row[col], fecha: diaISO(row.created_at), legacy: true });
         }
       }));
+
+      // Fotos de los PROCEDIMIENTOS (foto_pre_url / foto_post_url en procedimientos_esteticos):
+      // también se muestran aquí (solo lectura) para que TODAS las fotos del paciente estén juntas.
+      const { data: procs } = await supabase
+        .from('procedimientos_esteticos')
+        .select('id, tipo_procedimiento, fecha_procedimiento, foto_pre_url, foto_post_url')
+        .eq('paciente_id', pacienteId)
+        .order('fecha_procedimiento', { ascending: true });
+      (procs || []).forEach((p) => {
+        const tp = p.tipo_procedimiento ? ` · ${p.tipo_procedimiento}` : '';
+        if (p.foto_pre_url && !urlsMigradas.has(p.foto_pre_url)) {
+          leg.push({ id: 'proc-pre-' + p.id, angulo: `Antes${tp}`, url: p.foto_pre_url, fecha: diaISO(p.fecha_procedimiento), legacy: true });
+        }
+        if (p.foto_post_url && !urlsMigradas.has(p.foto_post_url)) {
+          leg.push({ id: 'proc-post-' + p.id, angulo: `Después${tp}`, url: p.foto_post_url, fecha: diaISO(p.fecha_procedimiento), legacy: true });
+        }
+      });
       setLegacy(leg);
     } catch (e) {
       console.warn('No se pudieron cargar fotos:', e.message || e);
@@ -186,7 +203,7 @@ const FotosPaciente = ({ pacienteId, onCambio = () => {} }) => {
 
       {legacy.length > 0 && (
         <div style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', padding: 10, borderRadius: 8, marginBottom: 12, fontSize: 12.5 }}>
-          Hay {legacy.length} foto(s) de inicio en el formato anterior (solo lectura), mostradas aquí junto con las demás. Para poder renombrarles el ángulo o editarlas, corre la migración que te pasé.
+          Hay {legacy.length} foto(s) del formato anterior (fotos de inicio y de procedimientos), mostradas aquí en solo lectura junto con las demás. Para poder renombrarles el ángulo o editarlas, corre la migración que te pasé.
         </div>
       )}
 
