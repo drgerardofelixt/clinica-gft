@@ -51,21 +51,23 @@ const FotosPaciente = ({ pacienteId, onCambio = () => {} }) => {
       if (err) throw err;
       setFotos(data || []);
 
-      if (!data || data.length === 0) {
-        // Aún no hay nada migrado: mostrar las fotos de inicio del modelo viejo (solo lectura)
-        const { data: cons } = await supabase
-          .from('consultas_iniciales_estetica')
-          .select('created_at, foto_frontal_url, foto_perfil_d_url, foto_perfil_i_url, foto_3cuartos_d_url, foto_3cuartos_i_url')
-          .eq('paciente_id', pacienteId)
-          .order('created_at', { ascending: true });
-        const leg = [];
-        (cons || []).forEach((row) => STD_COLS.forEach(([col, ang]) => {
-          if (row[col]) leg.push({ id: 'leg-' + col + '-' + row.created_at, angulo: ang, url: row[col], fecha: diaISO(row.created_at), legacy: true });
-        }));
-        setLegacy(leg);
-      } else {
-        setLegacy([]);
-      }
+      // Fotos de inicio del modelo viejo (consultas_iniciales_estetica, por columnas):
+      // se muestran SIEMPRE junto a las demás (no solo cuando no hay nada migrado), en
+      // solo lectura, para que TODAS las fotos del paciente estén en el mismo lugar. Se
+      // omiten las que ya estén migradas (misma URL ya presente en fotos_estetica).
+      const urlsMigradas = new Set((data || []).map((f) => f.url));
+      const { data: cons } = await supabase
+        .from('consultas_iniciales_estetica')
+        .select('created_at, foto_frontal_url, foto_perfil_d_url, foto_perfil_i_url, foto_3cuartos_d_url, foto_3cuartos_i_url')
+        .eq('paciente_id', pacienteId)
+        .order('created_at', { ascending: true });
+      const leg = [];
+      (cons || []).forEach((row) => STD_COLS.forEach(([col, ang]) => {
+        if (row[col] && !urlsMigradas.has(row[col])) {
+          leg.push({ id: 'leg-' + col + '-' + row.created_at, angulo: ang, url: row[col], fecha: diaISO(row.created_at), legacy: true });
+        }
+      }));
+      setLegacy(leg);
     } catch (e) {
       console.warn('No se pudieron cargar fotos:', e.message || e);
       setFotos([]);
@@ -184,7 +186,7 @@ const FotosPaciente = ({ pacienteId, onCambio = () => {} }) => {
 
       {legacy.length > 0 && (
         <div style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', padding: 10, borderRadius: 8, marginBottom: 12, fontSize: 12.5 }}>
-          Estas fotos de inicio están en el formato anterior (solo lectura). Corre la migración que te pasó el doctor para poder renombrar el ángulo y editarlas aquí.
+          Hay {legacy.length} foto(s) de inicio en el formato anterior (solo lectura), mostradas aquí junto con las demás. Para poder renombrarles el ángulo o editarlas, corre la migración que te pasé.
         </div>
       )}
 
