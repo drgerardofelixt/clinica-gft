@@ -9227,6 +9227,7 @@ const ModalAgendarCitaV2 = ({ pacientes=[], pacientePre=null, tipoSugerido=null,
           area==="estetica"
             ? [{value:"",label:"— Selecciona —"},
                {value:"primera_vez",label:"Primera vez"},
+               {value:"seguimiento",label:"Seguimiento"},
                {value:"retoque",label:"Retoque (incluido, sin costo)"},
                {value:"procedimiento",label:"Nuevo procedimiento"}]
             : [{value:"",label:"— Selecciona —"},
@@ -9244,7 +9245,7 @@ const ModalAgendarCitaV2 = ({ pacientes=[], pacientePre=null, tipoSugerido=null,
             // Al cambiar a estética, limpia los campos de obesidad para que no se guarden por error.
             if (v==="estetica") { setMed(""); setDosis(""); setOrigen(""); }
             // Si el tipo elegido no aplica al área nueva, se limpia para forzar una elección consciente.
-            const validos = v==="estetica" ? ["primera_vez","retoque","procedimiento"] : ["primera_vez","seguimiento"];
+            const validos = v==="estetica" ? ["primera_vez","seguimiento","retoque","procedimiento"] : ["primera_vez","seguimiento"];
             if (!validos.includes(tipo)) setTipo("");
           }} opts={[
             {value:"obesidad",label:"Obesidad"},
@@ -9529,6 +9530,7 @@ const ModalEditarCitaAdmin = ({cita, onClose, onSaved, onBorrar, pacientes=[]}) 
               area==="estetica"
                 ? [{value:"",label:"— Selecciona —"},
                    {value:"primera_vez",label:"Primera vez"},
+                   {value:"seguimiento",label:"Seguimiento"},
                    {value:"retoque",label:"Retoque (incluido, sin costo)"},
                    {value:"procedimiento",label:"Nuevo procedimiento"}]
                 : [{value:"",label:"— Selecciona —"},
@@ -9537,7 +9539,7 @@ const ModalEditarCitaAdmin = ({cita, onClose, onSaved, onBorrar, pacientes=[]}) 
             <Sel label="Área" value={area} onChange={v=>{
               setArea(v);
               if (v==="estetica") { setMed(""); setDosis(""); setOrigen(""); }
-              const validos = v==="estetica" ? ["primera_vez","retoque","procedimiento"] : ["primera_vez","seguimiento"];
+              const validos = v==="estetica" ? ["primera_vez","seguimiento","retoque","procedimiento"] : ["primera_vez","seguimiento"];
               if (!validos.includes(tipo)) setTipo("");
             }} opts={[
               {value:"obesidad",label:"Obesidad"},
