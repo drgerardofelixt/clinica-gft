@@ -6549,13 +6549,16 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
   const proxCitaFecha = proxCitaV2 ? isoAInputsHmo(proxCitaV2.inicio).fecha : null;
 
   const _nLabs = (p.resultadosLabs||[]).length + (p.laboratorios||[]).length;
+  // Módulo activo: Obesidad (métricas + pestañas) vs Estética (pantalla única).
+  // Se deriva de la pestaña: estética es su propio módulo, no una pestaña de obesidad.
+  const modulo = tab === "estetica" ? "estetica" : "obesidad";
+  // Pestañas SOLO del módulo de obesidad (estética ya no es pestaña: es un módulo aparte)
   const TABS = [
     {id:"progreso",l:"📊 Progreso"},
     {id:"consultas",l:"📋 Evolución"},
     {id:"labs",l:"🧪 Labs"+(_nLabs>0?` (${_nLabs})`:"")},
     {id:"recetas",l:"💊 Recetas"},
     {id:"hc",l:"📁 Expediente"},
-    {id:"estetica",l:"💉 Estética"},
   ];
 
   // Genera el texto detallado de WhatsApp con todo el resumen de progreso
@@ -6775,7 +6778,21 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
             </div>
           </div>
 
-          {/* Métricas principales */}
+          {/* Selector de módulo: Obesidad vs Estética (panel general arriba, módulos separados) */}
+          <div style={{display:"flex",gap:8,marginTop:14}}>
+            {[["obesidad","🩺","Obesidad"],["estetica","💉","Estética"]].map(([m,ic,lb])=>(
+              <button key={m} onClick={()=>{ if(modulo!==m) setTab(m==="estetica"?"estetica":"progreso"); }}
+                style={{flex:1,padding:"12px 10px",borderRadius:10,cursor:"pointer",fontWeight:800,fontSize:15,
+                  border:"1px solid "+(modulo===m?"var(--gft-accent)":"var(--gft-border)"),
+                  background:modulo===m?"var(--gft-accent)":"var(--gft-surface-2)",
+                  color:modulo===m?"#fff":"var(--gft-text)"}}>
+                {ic} {lb}
+              </button>
+            ))}
+          </div>
+
+          {/* Métricas principales (solo módulo obesidad) */}
+          {modulo==="obesidad" && (
           <div className="gft-metrics-grid" style={{marginTop:14}}>
             <div className="gft-metric gft-metric--peso">
               <div className="gft-metric__label">Peso actual</div>
@@ -6796,8 +6813,10 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
               <div><span className="gft-metric__value">{ultima?.musculo||"—"}</span><span className="gft-metric__unit">kg</span></div>
             </div>
           </div>
+          )}
 
-          {/* Acciones — 3 primarias (Nueva consulta / Receta / Reporte) + secundarias */}
+          {/* Acciones del módulo obesidad */}
+          {modulo==="obesidad" && (
           <div className="gft-action-bar" style={{marginBottom:0}}>
             <button className="gft-action-btn" style={{background:"var(--gft-accent)",color:"#fff",borderColor:"var(--gft-accent)"}} onClick={()=>setShowTipoConsulta(true)}>+ Nueva consulta</button>
             <button className="gft-action-btn" style={{background:"var(--gft-accent)",color:"#fff",borderColor:"var(--gft-accent)"}} onClick={()=>setShowR(true)}>💊 Receta</button>
@@ -6806,20 +6825,31 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
             <button className="gft-action-btn" onClick={()=>enviarWA(p.telefono, `Hola ${(p.nombre||"").split(/\s+/)[0]||""}, soy el Dr. Gerardo Félix Tapia. Le marco por videollamada de WhatsApp para su consulta en línea. Quedo al pendiente.`)}>📹 Videollamada</button>
             <button className="gft-action-btn" onClick={()=>setShowL(true)}>🧪 Labs</button>
             <button className="gft-action-btn" onClick={()=>setShowLabs(true)}>📄 PDF labs</button>
-            <button className="gft-action-btn" onClick={()=>irAEstetica("expediente")}>💉 Estética</button>
-            <button className="gft-action-btn" onClick={()=>irAEstetica("galeria")}>📸 Fotos</button>
-            <button className="gft-action-btn" onClick={()=>irAEstetica("consentimientos")}>📄 Consentim.</button>
             {proxCitaFecha&&(
               <button className="gft-action-btn" style={{color:"var(--gft-accent)",borderColor:"var(--gft-accent-dim)"}}>
                 📅 {fmtF(proxCitaFecha)} · {diasHasta(proxCitaFecha)}d
               </button>
             )}
           </div>
+          )}
+
+          {/* En estética: botón para agendar (lo demás vive en el módulo de estética) */}
+          {modulo==="estetica" && (
+          <div className="gft-action-bar" style={{marginBottom:0}}>
+            <button className="gft-action-btn" onClick={()=>setShowAgenda(true)}>📅 Agendar</button>
+            {proxCitaFecha&&(
+              <button className="gft-action-btn" style={{color:"var(--gft-accent)",borderColor:"var(--gft-accent-dim)"}}>
+                📅 {fmtF(proxCitaFecha)} · {diasHasta(proxCitaFecha)}d
+              </button>
+            )}
+          </div>
+          )}
         </div>
 
         {/* (El banner de labs se movió al inicio de la pestaña Progreso — ver const bannerLabs) */}
 
-        {/* Tabs */}
+        {/* Tabs del módulo obesidad */}
+        {modulo==="obesidad" && (
         <div className="gft-action-bar" style={{marginBottom:8}}>
           {TABS.map(t=>(
             <button key={t.id} onClick={()=>setTab(t.id)}
@@ -6828,6 +6858,7 @@ const VistaPaciente = ({p, firmaB64, onUpdate, onBack, onAgendar, pacientes, onC
             </button>
           ))}
         </div>
+        )}
       </div>
 
       <div style={{padding:"0 16px 80px"}}>
